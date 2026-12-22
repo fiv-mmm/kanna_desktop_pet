@@ -16,6 +16,81 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from weather import load_regions
+
+
+class RegionSelector(QWidget):
+    """省 / 市两级联动选择器，数据来自内置 provinces_cities.json。"""
+
+    changed = pyqtSignal()
+
+    def __init__(self, city: str = "", province: str = "", parent=None):
+        super().__init__(parent)
+        self._regions = load_regions()
+        self.province_combo = QComboBox()
+        self.city_combo = QComboBox()
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
+        lay.addWidget(self.province_combo, 1)
+        lay.addWidget(self.city_combo, 1)
+
+        self.province_combo.addItem("请选择省/地区", "")
+        for p in self._regions:
+            self.province_combo.addItem(p.get("name", ""), p.get("name", ""))
+
+        self.province_combo.currentIndexChanged.connect(self._on_province_changed)
+        self.city_combo.currentIndexChanged.connect(lambda _: self.changed.emit())
+
+        # 还原已保存的选择（兼容旧配置只有城市名的情况）
+        target_province = (province or "").strip()
+        target_city = (city or "").strip()
+        if target_province:
+            idx = self.province_combo.findData(target_province)
+            if idx >= 0:
+                self.province_combo.setCurrentIndex(idx)
+                self._on_province_changed()
+                cidx = self.city_combo.findData(target_city)
+                if cidx >= 0:
+                    self.city_combo.setCurrentIndex(cidx)
+        elif target_city:
+            # 旧配置无省份：尝试按城市名定位其省份
+            found = False
+            for p in self._regions:
+                for c in p.get("children", []):
+                    if c.get("name") == target_city or c.get("name", "").rstrip("市") == target_city.rstrip("市"):
+                        idx = self.province_combo.findData(p.get("name", ""))
+                        if idx >= 0:
+                            self.province_combo.setCurrentIndex(idx)
+                            self._on_province_changed()
+                            cidx = self.city_combo.findData(c.get("name", ""))
+                            if cidx >= 0:
+                                self.city_combo.setCurrentIndex(cidx)
+                        found = True
+                        break
+                if found:
+                    break
+
+    def _on_province_changed(self):
+        self.city_combo.blockSignals(True)
+        self.city_combo.clear()
+        province = self.province_combo.currentData()
+        for p in self._regions:
+            if p.get("name") == province:
+                for c in p.get("children", []):
+                    self.city_combo.addItem(c.get("name", ""), c.get("name", ""))
+                break
+        self.city_combo.blockSignals(False)
+        self.changed.emit()
+
+    def selected(self) -> tuple[str, str]:
+        """返回 (城市名, 省份名)。"""
+        return str(self.city_combo.currentData() or ""), str(self.province_combo.currentData() or "")
+
+    def set_enabled(self, enabled: bool):
+        self.province_combo.setEnabled(enabled)
+        self.city_combo.setEnabled(enabled)
+
 DIALOG_STYLE = """
 QDialog {
     background-color: #262226;
@@ -62,6 +137,13 @@ QPushButton#primaryBtn {
 }
 QPushButton#primaryBtn:hover {
     background-color: #91546c;
+}
+QPushButton#sizePresetBtn {
+    padding: 4px 6px;
+}
+QPushButton#sizePresetBtn:checked {
+    background-color: #7c475c;
+    border-color: #b8708d;
 }
 QScrollArea {
     background-color: transparent;
@@ -150,12 +232,27 @@ class SettingsDialog(QDialog):
         op_row.addWidget(self.opacity_lbl)
         form.addRow("整体透明度", op_row)
 
+        size_row = QHBoxLayout()
+        size_row.setSpacing(5)
+        self.size_preset_btns: dict[int, QPushButton] = {}
+        for label, px in (("小", 180), ("中", 240), ("大", 300)):
+            btn = QPushButton(f"{label} {px}")
+            btn.setObjectName("sizePresetBtn")
+            btn.setCheckable(True)
+            btn.setToolTip(f"显示尺寸 {px} px")
+            btn.clicked.connect(lambda _checked, v=px: self._set_size_preset(v))
+            self.size_preset_btns[px] = btn
+            size_row.addWidget(btn)
         self.size_spin = QSpinBox()
         self.size_spin.setRange(150, 360)
-        self.size_spin.setSingleStep(10)
+        self.size_spin.setSingleStep(1)
         self.size_spin.setSuffix(" px")
+        self.size_spin.setToolTip("自定义显示尺寸（150–360 px）")
         self.size_spin.setValue(int(self.cfg.get("size", 240)))
-        form.addRow("显示尺寸", self.size_spin)
+        self.size_spin.valueChanged.connect(self._sync_size_presets)
+        size_row.addWidget(self.size_spin, 1)
+        self._sync_size_presets(self.size_spin.value())
+        form.addRow("显示尺寸", size_row)
 
         self.breath_chk = QCheckBox("启用轻柔呼吸起伏")
         self.breath_chk.setChecked(bool(self.cfg.get("breathing_enabled", True)))
@@ -211,9 +308,13 @@ class SettingsDialog(QDialog):
         self.weather_chk.setChecked(bool(self.cfg.get("weather_enabled", True)))
         env_form.addRow("", self.weather_chk)
 
-        self.city_edit = QLineEdit(str(self.cfg.get("weather_city", "Taipei")))
-        self.city_edit.setPlaceholderText("例如：Shanghai / Tokyo / Taipei")
-        env_form.addRow("天气城市", self.city_edit)
+        self.region_selector = RegionSelector(
+            city=str(self.cfg.get("weather_city", "")),
+            province=str(self.cfg.get("weather_province", "")),
+        )
+        self.region_selector.set_enabled(self.weather_chk.isChecked())
+        self.weather_chk.toggled.connect(self.region_selector.set_enabled)
+        env_form.addRow("天气城市", self.region_selector)
 
         self.weather_coat_chk = QCheckBox("下雪天自动切换驼色大衣")
         self.weather_coat_chk.setChecked(bool(self.cfg.get("weather_coat_on_snow", True)))
@@ -308,9 +409,21 @@ class SettingsDialog(QDialog):
         btn_row.addWidget(save_btn)
         root.addLayout(btn_row)
 
+    def _set_size_preset(self, px: int):
+        self.size_spin.blockSignals(True)
+        self.size_spin.setValue(px)
+        self.size_spin.blockSignals(False)
+        self._sync_size_presets(px)
+
+    def _sync_size_presets(self, value: int):
+        for px, btn in self.size_preset_btns.items():
+            btn.setChecked(px == value)
+
     def _on_apply(self):
         old_city = str(self.cfg.get("weather_city", "")).strip()
-        new_city = self.city_edit.text().strip() or old_city
+        new_city, new_province = self.region_selector.selected()
+        if not new_city:
+            new_city = old_city
         refresh_weather = (
             self.weather_chk.isChecked()
             and (new_city != old_city or not self.cfg.get("weather_enabled", True))
@@ -327,6 +440,10 @@ class SettingsDialog(QDialog):
                 "time_tint_strength": round(self.tint_slider.value() / 100.0, 2),
                 "weather_enabled": self.weather_chk.isChecked(),
                 "weather_city": new_city,
+                "weather_province": new_province,
+                # 城市变化时清除旧坐标，强制重新 geocode
+                "weather_lat": None if new_city != old_city else self.cfg.get("weather_lat"),
+                "weather_lon": None if new_city != old_city else self.cfg.get("weather_lon"),
                 "weather_coat_on_snow": self.weather_coat_chk.isChecked(),
                 "hover_quotes_enabled": self.hover_quotes_chk.isChecked(),
                 "user_birthday": self.bday_edit.text().strip(),

@@ -42,7 +42,7 @@ from platform_win import (
 )
 from skin_loader import OutfitPack, scan_outfit_packs
 from calendar_dialog import CalendarMemoDialog
-from memo_store import check_due_reminders, load_memos, save_memos
+from memo_store import check_due_reminders, load_memos, lunar_event_date, save_memos
 from settings_dialog import SettingsDialog
 from weather import WeatherInfo, fetch_weather, geocode_city
 
@@ -578,19 +578,21 @@ class KannaDesktopPet(QWidget):
         if not self.cfg.get("weather_enabled", True):
             return
         city = str(self.cfg.get("weather_city", "Taipei")).strip()
+        province = str(self.cfg.get("weather_province", "")).strip()
         lat = self.cfg.get("weather_lat")
         lon = self.cfg.get("weather_lon")
 
         def worker():
             nonlocal lat, lon, city
             if force_geocode or lat is None or lon is None:
-                geo = geocode_city(city)
+                geo = geocode_city(city, province=province)
                 if geo is not None:
                     lat, lon, resolved = geo
                     city = resolved
                     self.cfg["weather_lat"] = lat
                     self.cfg["weather_lon"] = lon
                     self.cfg["weather_city"] = city
+                    self.cfg["weather_province"] = province
                     save_config(self.cfg)
             if lat is not None and lon is not None:
                 info = fetch_weather(lat, lon, city=city)
@@ -756,7 +758,6 @@ class KannaDesktopPet(QWidget):
         now = datetime.datetime.now()
         today_md = now.strftime("%m-%d")
         today_ymd = now.strftime("%Y-%m-%d")
-        year_str = str(now.year)
 
         # 1) User birthday (highest priority)
         bday = str(self.cfg.get("user_birthday", "")).strip()
@@ -772,9 +773,9 @@ class KannaDesktopPet(QWidget):
             if d in (today_md, today_ymd):
                 return item
 
-        # 3) Lunar representative festivals (verified lookup table)
+        # 3) Lunar representative festivals (auto-computed for any year)
         for item in self.events_data.get("lunar_events", []):
-            if str(item.get("dates_by_year", {}).get(year_str, "")).strip() == today_ymd:
+            if lunar_event_date(item, today.year) == today_ymd:
                 return item
 
         # 4) Fixed solar holidays & game anniversaries

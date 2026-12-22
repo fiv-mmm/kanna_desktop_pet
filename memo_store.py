@@ -8,6 +8,35 @@ import json
 import uuid
 from pathlib import Path
 
+try:
+    from lunar_python import Lunar
+except ImportError:  # 允许无依赖时优雅降级到 events.json 的 dates_by_year
+    Lunar = None
+
+
+def lunar_event_date(ev: dict, year: int) -> str:
+    """动态计算某个农历节日在公历 year 年的日期（YYYY-MM-DD）。
+
+    支持 events.json 中 lunar_events 的两种配置：
+    - lunar_rule == 'new_year_eve'：除夕 = 当年农历正月初一前一天
+    - lunar_month / lunar_day：农历月日（如春节 1/1、中秋 8/15）
+    计算失败或库缺失时回退到 dates_by_year 静态表。
+    """
+    fallback = str((ev.get("dates_by_year") or {}).get(str(year), ""))
+    if Lunar is None:
+        return fallback
+    try:
+        if ev.get("lunar_rule") == "new_year_eve":
+            cny = datetime.date.fromisoformat(Lunar.fromYmd(year, 1, 1).getSolar().toYmd())
+            return (cny - datetime.timedelta(days=1)).isoformat()
+        m = ev.get("lunar_month")
+        d = ev.get("lunar_day")
+        if m is not None and d is not None:
+            return Lunar.fromYmd(year, int(m), int(d)).getSolar().toYmd()
+    except Exception:
+        pass
+    return fallback
+
 REMIND_OPTIONS = [
     (-1, "不提醒"),
     (0, "当天提醒"),
@@ -117,8 +146,7 @@ def collect_events_for_date(
         })
 
     for ev in events_data.get("lunar_events", []):
-        dates_map = ev.get("dates_by_year", {})
-        if dates_map.get(year_s) == ymd:
+        if lunar_event_date(ev, target_date.year) == ymd:
             name = str(ev.get("name", "节日"))
             hits.append({
                 "kind": "lunar",

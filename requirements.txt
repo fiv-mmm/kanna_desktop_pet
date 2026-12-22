@@ -1,1 +1,2 @@
 PyQt6>=6.5.0
+lunar-python>=1.5.0
