@@ -1,0 +1,24 @@
+{
+  "label": "雨天透明伞雨衣",
+  "idle": [
+    "idle_umbrella",
+    "idle_butterfly",
+    "idle_hood",
+    "idle_frog"
+  ],
+  "sleep": [
+    "idle_hood"
+  ],
+  "focus": [
+    "idle_butterfly",
+    "idle_umbrella"
+  ],
+  "steam": [],
+  "quotes": [
+    "滴答滴答的雨声，其实最适合在窗边放空了。",
+    "尼嘻嘻，透明伞把天空挡住了，却挡不住蝴蝶呀。",
+    "戴上兜帽暖呼呼的，像躲进一个小帐篷里一样。",
+    "这只小青蛙玩偶软绵绵的，尼嘻嘻，借你抱一下？",
+    "下雨天不用急着出门，泡杯热的慢慢来吧。"
+  ]
+}

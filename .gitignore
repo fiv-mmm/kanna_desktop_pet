@@ -1,0 +1,20 @@
+# PyInstaller build artifacts
+build/
+dist/
+*.spec
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Runtime generated files
+config.json
+memos.json
+skins/
+
+# Editor / OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

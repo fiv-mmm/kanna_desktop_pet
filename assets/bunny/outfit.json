@@ -1,0 +1,26 @@
+{
+  "label": "星光兔耳装",
+  "idle": [
+    "idle_coffee",
+    "idle_paws",
+    "idle_butterfly",
+    "shy"
+  ],
+  "sleep": [
+    "happy"
+  ],
+  "focus": [
+    "idle_coffee",
+    "idle_butterfly"
+  ],
+  "steam": [
+    "idle_coffee"
+  ],
+  "quotes": [
+    "活了一百多年还要戴兔耳朵……尼嘻嘻，只准你一个人看哦。",
+    "欢迎光临特别版星光咖啡馆，需要续杯咖啡吗？",
+    "诶、一直盯着我瞧的话，耳朵好像有点发烫了……",
+    "尼嘻嘻，蹦蹦跳跳的蝴蝶好像也很喜欢这对兔耳朵呢。",
+    "累了就抬头看看我，准你免费治愈三秒钟。"
+  ]
+}
