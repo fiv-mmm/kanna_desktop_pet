@@ -127,7 +127,6 @@ def collect_events_for_date(
     hits: list[dict] = []
     mmdd = target_date.strftime("%m-%d")
     ymd = target_date.strftime("%Y-%m-%d")
-    year_s = str(target_date.year)
 
     bday = (user_birthday or "").strip()
     if bday and len(bday) == 5 and bday == mmdd:

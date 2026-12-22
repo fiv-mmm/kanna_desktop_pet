@@ -775,7 +775,7 @@ class KannaDesktopPet(QWidget):
 
         # 3) Lunar representative festivals (auto-computed for any year)
         for item in self.events_data.get("lunar_events", []):
-            if lunar_event_date(item, today.year) == today_ymd:
+            if lunar_event_date(item, now.year) == today_ymd:
                 return item
 
         # 4) Fixed solar holidays & game anniversaries
