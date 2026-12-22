@@ -1,5 +1,6 @@
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -8,9 +9,11 @@ from PyQt6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QScrollArea,
     QSlider,
     QSpinBox,
     QVBoxLayout,
+    QWidget,
 )
 
 DIALOG_STYLE = """
@@ -60,6 +63,26 @@ QPushButton#primaryBtn {
 QPushButton#primaryBtn:hover {
     background-color: #91546c;
 }
+QScrollArea {
+    background-color: transparent;
+    border: none;
+}
+QScrollBar:vertical {
+    background: #353035;
+    width: 10px;
+    border-radius: 5px;
+}
+QScrollBar::handle:vertical {
+    background: #6b5764;
+    border-radius: 5px;
+    min-height: 30px;
+}
+QScrollBar::handle:vertical:hover {
+    background: #8a6a7c;
+}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+    height: 0px;
+}
 QSlider::groove:horizontal {
     height: 4px;
     background: #4d4248;
@@ -84,10 +107,30 @@ class SettingsDialog(QDialog):
         self.setWindowTitle("明月栞那 · 氛围桌宠设置")
         self.setStyleSheet(DIALOG_STYLE)
         self.setMinimumWidth(370)
+        self.setMinimumHeight(420)
         self.setWindowFlag(Qt.WindowType.WindowContextHelpButtonHint, False)
+        screen = QApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            self.setMaximumHeight(max(420, int(avail.height() * 0.9)))
+            self.setMaximumWidth(max(370, int(avail.width() * 0.9)))
 
         root = QVBoxLayout(self)
         root.setSpacing(10)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        content = QWidget()
+        content.setObjectName("settingsContent")
+        content.setStyleSheet("#settingsContent { background-color: transparent; }")
+        scroll.setWidget(content)
+        root.addWidget(scroll, 1)
+
+        body = QVBoxLayout(content)
+        body.setSpacing(10)
+        body.setContentsMargins(2, 2, 8, 2)
+
         form = QFormLayout()
         form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
         form.setVerticalSpacing(8)
@@ -95,7 +138,7 @@ class SettingsDialog(QDialog):
         # Appearance
         sec_app = QLabel("外观与光影")
         sec_app.setObjectName("sectionTitle")
-        root.addWidget(sec_app)
+        body.addWidget(sec_app)
 
         self.opacity_slider = QSlider(Qt.Orientation.Horizontal)
         self.opacity_slider.setRange(35, 100)
@@ -153,12 +196,12 @@ class SettingsDialog(QDialog):
         self.tint_slider.setValue(int(round(self.cfg.get("time_tint_strength", 0.65) * 100)))
         form.addRow("光影强度", self.tint_slider)
 
-        root.addLayout(form)
+        body.addLayout(form)
 
         # Weather & Idle & Pomodoro
         sec_env = QLabel("天气、闲置与番茄钟")
         sec_env.setObjectName("sectionTitle")
-        root.addWidget(sec_env)
+        body.addWidget(sec_env)
 
         env_form = QFormLayout()
         env_form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
@@ -218,42 +261,43 @@ class SettingsDialog(QDialog):
         pomo_row.addWidget(self.break_spin)
         env_form.addRow("番茄钟", pomo_row)
 
-        root.addLayout(env_form)
+        body.addLayout(env_form)
 
         # System behavior
         sec_sys = QLabel("系统与行为")
         sec_sys.setObjectName("sectionTitle")
-        root.addWidget(sec_sys)
+        body.addWidget(sec_sys)
 
         self.events_chk = QCheckBox("节日与纪念日限定台词与粒子（events.json）")
         self.events_chk.setChecked(bool(self.cfg.get("events_enabled", True)))
-        root.addWidget(self.events_chk)
+        body.addWidget(self.events_chk)
 
         self.mikado_chk = QCheckBox("黑猫「御帝」偶尔沿任务栏散步小憩")
         self.mikado_chk.setChecked(bool(self.cfg.get("mikado_cat_enabled", True)))
-        root.addWidget(self.mikado_chk)
+        body.addWidget(self.mikado_chk)
 
         self.peek_chk = QCheckBox("贴边闲置时半藏探头（鼠标靠近自动出来）")
         self.peek_chk.setChecked(bool(self.cfg.get("peek_enabled", True)))
-        root.addWidget(self.peek_chk)
+        body.addWidget(self.peek_chk)
 
         self.fg_chk = QCheckBox("前台应用轻量感应（不截屏，只读窗口标题）")
         self.fg_chk.setChecked(bool(self.cfg.get("foreground_sense_enabled", True)))
-        root.addWidget(self.fg_chk)
+        body.addWidget(self.fg_chk)
 
         self.fullscreen_chk = QCheckBox("全屏应用自动隐藏（游戏 / 视频 / PPT）")
         self.fullscreen_chk.setChecked(bool(self.cfg.get("auto_hide_fullscreen", True)))
-        root.addWidget(self.fullscreen_chk)
+        body.addWidget(self.fullscreen_chk)
 
         self.hotkey_chk = QCheckBox("全局快捷键（Ctrl+Shift+K 显隐，Ctrl+Shift+P 穿透）")
         self.hotkey_chk.setChecked(bool(self.cfg.get("hotkey_enabled", True)))
-        root.addWidget(self.hotkey_chk)
+        body.addWidget(self.hotkey_chk)
 
         self.autostart_chk = QCheckBox("开机自动启动（Windows）")
         self.autostart_chk.setChecked(bool(self.cfg.get("autostart", False)))
-        root.addWidget(self.autostart_chk)
+        body.addWidget(self.autostart_chk)
 
         btn_row = QHBoxLayout()
+        btn_row.setContentsMargins(2, 6, 2, 2)
         btn_row.addStretch()
         cancel_btn = QPushButton("取消")
         cancel_btn.clicked.connect(self.reject)
