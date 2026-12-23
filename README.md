@@ -12,6 +12,7 @@
   python pet.py
   ```
 - **Windows 一键打包单文件 EXE**：双击运行 **`build_exe.bat`**，完成后在 `dist\KannaPet.exe` 获取可执行文件（首次运行会在同级目录自动生成 `config.json`、`memos.json` 与 `skins/`）。
+- **GitHub 自动打包**：推送到 `main` 分支或打 `v*` 标签后，GitHub Actions（`.github/workflows/build-exe.yml`）会自动在 Windows 环境构建 `KannaPet.exe`，可在对应 Actions 运行的 Artifacts 下载；打 `v*` 标签时还会自动附带到该版本的 Release。也可在 Actions 页面手动触发（Run workflow）。
 
 ## 已集成功能
 
