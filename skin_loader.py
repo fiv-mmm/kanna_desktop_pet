@@ -53,7 +53,7 @@ DEFAULT_FOCUS_ORDER = {
 
 DEFAULT_STEAM = {"idle_coffee", "idle_mug", "idle_tea", "idle_cocoa"}
 # assets/ 下的非服装资源目录，扫描皮肤包时应跳过，避免被误认为一套换装
-NON_OUTFIT_DIRS = {"ui", "fonts", "icons", "__pycache__"}
+NON_OUTFIT_DIRS = {"ui", "fonts", "icons", "mikado", "__pycache__"}
 BUILT_IN_ORDER = [
     "waitress", "reaper", "coat", "pink_dress", "roomwear", "white_shirt",
     "yukata", "raincoat", "xmas", "swimwear", "qipao", "bunny",

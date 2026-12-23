@@ -1456,7 +1456,7 @@ class KannaDesktopPet(QWidget):
         reload_act.triggered.connect(self.reload_skins)
 
         if self.cfg.get("mikado_cat_enabled", True):
-            cat_act = add_act(menu, "召唤黑猫「御帝」散步", dialogue_icon("icon_crescent_butterfly"))
+            cat_act = add_act(menu, "召唤猫妖精「御帝」散步", dialogue_icon("icon_crescent_butterfly"))
             cat_act.triggered.connect(self.mikado.summon)
 
         act_menu = add_sub("触发动作", dialogue_icon("corner_flourish_gold"))

@@ -363,7 +363,7 @@ class SettingsDialog(QDialog):
         self.events_chk.setChecked(bool(self.cfg.get("events_enabled", True)))
         body.addWidget(self.events_chk)
 
-        self.mikado_chk = QCheckBox("黑猫「御帝」偶尔沿任务栏散步小憩")
+        self.mikado_chk = QCheckBox("猫妖精「御帝」偶尔沿任务栏散步小憩")
         self.mikado_chk.setChecked(bool(self.cfg.get("mikado_cat_enabled", True)))
         body.addWidget(self.mikado_chk)
 
