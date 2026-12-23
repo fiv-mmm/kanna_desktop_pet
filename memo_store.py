@@ -1,8 +1,13 @@
 """
 备忘录与临期/到期提醒数据层（JSON 持久化，保存在 exe / pet.py 同级 memos.json）。
+支持：
+- 单次与重复备忘（不重复 / 每周 / 每月 / 每年）
+- 重复备忘按单次日期独立勾选完成（done_dates）
+- 可选农历日期显示（优先调用已安装的 lunar_python / lunardate，内置 2024-2035 回退表）
 """
 from __future__ import annotations
 
+import calendar
 import datetime
 import json
 import uuid
@@ -37,12 +42,20 @@ def lunar_event_date(ev: dict, year: int) -> str:
         pass
     return fallback
 
+
 REMIND_OPTIONS = [
     (-1, "不提醒"),
     (0, "当天提醒"),
     (1, "提前 1 天"),
     (3, "提前 3 天"),
     (7, "提前 7 天"),
+]
+
+REPEAT_OPTIONS = [
+    ("none", "不重复"),
+    ("weekly", "每周"),
+    ("monthly", "每月"),
+    ("yearly", "每年"),
 ]
 
 CATEGORY_COLORS = {
@@ -53,6 +66,47 @@ CATEGORY_COLORS = {
 }
 
 CATEGORIES = list(CATEGORY_COLORS.keys())
+
+LUNAR_DAY_NAMES = [
+    "", "初一", "初二", "初三", "初四", "初五", "初六", "初七", "初八", "初九", "初十",
+    "十一", "十二", "十三", "十四", "十五", "十六", "十七", "十八", "十九", "二十",
+    "廿一", "廿二", "廿三", "廿四", "廿五", "廿六", "廿七", "廿八", "廿九", "三十",
+]
+LUNAR_MONTH_NAMES = ["", "正月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月", "冬月", "腊月"]
+
+
+def get_lunar_label(d: datetime.date) -> str:
+    """返回简洁农历短标签（如 '初一'、'十五'、'正月'、'腊月'）。"""
+    # 1) 尝试仓库可能安装的 lunar_python
+    try:
+        from lunar_python import Solar  # type: ignore
+        lu = Solar.fromYmd(d.year, d.month, d.day).getLunar()
+        day_i = int(lu.getDay())
+        if day_i == 1:
+            return str(lu.getMonthInChinese()) + "月"
+        return str(lu.getDayInChinese())
+    except Exception:
+        pass
+    # 2) 尝试 lunardate
+    try:
+        from lunardate import LunarDate  # type: ignore
+        lu = LunarDate.fromSolarDate(d.year, d.month, d.day)
+        if lu.day == 1:
+            prefix = "闰" if lu.isLeapMonth else ""
+            return f"{prefix}{LUNAR_MONTH_NAMES[lu.month]}"
+        return LUNAR_DAY_NAMES[lu.day]
+    except Exception:
+        pass
+    # 3) 尝试 zhdate
+    try:
+        from zhdate import ZhDate  # type: ignore
+        lu = ZhDate.from_datetime(datetime.datetime(d.year, d.month, d.day))
+        if lu.lunar_day == 1:
+            return LUNAR_MONTH_NAMES[lu.lunar_month]
+        return LUNAR_DAY_NAMES[lu.lunar_day]
+    except Exception:
+        pass
+    return ""
 
 
 def load_memos(path: Path) -> list[dict]:
@@ -81,17 +135,21 @@ def make_memo(
     time_str: str = "",
     category: str = "日常",
     remind_days_before: int = 1,
+    repeat: str = "none",
 ) -> dict:
+    valid_repeat = repeat if repeat in dict(REPEAT_OPTIONS) else "none"
     return {
         "id": uuid.uuid4().hex[:10],
-        "date": date_str,  # YYYY-MM-DD
+        "date": date_str,  # YYYY-MM-DD (start date)
         "time": time_str.strip(),  # HH:MM or ""
         "title": title.strip(),
         "note": note.strip(),
         "category": category if category in CATEGORY_COLORS else "日常",
         "remind_days_before": int(remind_days_before),
+        "repeat": valid_repeat,
         "done": False,
-        "notified": [],  # e.g. ["soon:2026-12-23", "due:2026-12-24", "time:2026-12-24 14:30"]
+        "done_dates": [],  # for repeating memos: ["YYYY-MM-DD", ...]
+        "notified": [],  # e.g. ["soon:2026-12-23:1", "due:2026-12-24", "time:2026-12-24 14:30"]
         "created_at": datetime.datetime.now().isoformat(timespec="seconds"),
     }
 
@@ -115,6 +173,63 @@ def parse_memo_time(time_str: str) -> tuple[int, int] | None:
     except Exception:
         pass
     return None
+
+
+def _safe_day_in_month(year: int, month: int, day: int) -> int:
+    last = calendar.monthrange(year, month)[1]
+    return min(day, last)
+
+
+def memo_matches_date(memo: dict, target: datetime.date) -> bool:
+    start = parse_memo_date(str(memo.get("date", "")))
+    if start is None or target < start:
+        return False
+    rep = str(memo.get("repeat", "none"))
+    if rep == "none":
+        return target == start
+    if rep == "weekly":
+        return target.weekday() == start.weekday()
+    if rep == "monthly":
+        return target.day == _safe_day_in_month(target.year, target.month, start.day)
+    if rep == "yearly":
+        return (
+            target.month == start.month
+            and target.day == _safe_day_in_month(target.year, start.month, start.day)
+        )
+    return target == start
+
+
+def is_memo_done_on(memo: dict, target: datetime.date) -> bool:
+    if str(memo.get("repeat", "none")) == "none":
+        return bool(memo.get("done"))
+    return target.isoformat() in memo.get("done_dates", [])
+
+
+def set_memo_done_on(memo: dict, target: datetime.date, done: bool) -> None:
+    if str(memo.get("repeat", "none")) == "none":
+        memo["done"] = bool(done)
+        return
+    ds = target.isoformat()
+    dd = list(memo.get("done_dates", []))
+    if done and ds not in dd:
+        dd.append(ds)
+    elif not done and ds in dd:
+        dd.remove(ds)
+    memo["done_dates"] = dd
+
+
+def iter_memo_occurrences(
+    memo: dict,
+    start_range: datetime.date,
+    end_range: datetime.date,
+) -> list[datetime.date]:
+    out: list[datetime.date] = []
+    cur = start_range
+    while cur <= end_range:
+        if memo_matches_date(memo, cur):
+            out.append(cur)
+        cur += datetime.timedelta(days=1)
+    return out
 
 
 def collect_events_for_date(
@@ -184,9 +299,7 @@ def collect_events_for_date(
 
 def check_due_reminders(memos: list[dict], now: datetime.datetime | None = None) -> tuple[list[dict], bool]:
     """
-    检查需要触发的提醒（每个阶段只提醒一次，温和不吵闹）。
-    返回: (触发的提醒列表 [{memo, stage, message}], 是否有修改 notified)
-    stage: "time" | "due" | "soon" | "overdue"
+    检查需要触发的提醒（支持单次与每周/每月/每年重复备忘，每个阶段只提醒一次）。
     """
     now = now or datetime.datetime.now()
     today = now.date()
@@ -195,90 +308,105 @@ def check_due_reminders(memos: list[dict], now: datetime.datetime | None = None)
     dirty = False
 
     for memo in memos:
-        if memo.get("done"):
-            continue
         r_days = int(memo.get("remind_days_before", 1))
         if r_days < 0:
             continue
-        m_date = parse_memo_date(str(memo.get("date", "")))
-        if m_date is None:
+        start = parse_memo_date(str(memo.get("date", "")))
+        if start is None:
+            continue
+
+        horizon_start = today - datetime.timedelta(days=3)
+        horizon_end = today + datetime.timedelta(days=max(0, r_days))
+        occ_dates = iter_memo_occurrences(memo, horizon_start, horizon_end)
+        if not occ_dates:
             continue
 
         notified = memo.setdefault("notified", [])
-        delta = (m_date - today).days
         title = str(memo.get("title", "备忘事项")).strip() or "备忘事项"
         time_str = str(memo.get("time", "")).strip()
 
-        if delta == 0:
-            parsed_t = parse_memo_time(time_str)
-            if parsed_t is not None:
-                due_dt = datetime.datetime(today.year, today.month, today.day, parsed_t[0], parsed_t[1])
-                key = f"time:{today_s} {time_str}"
-                if now >= due_dt and key not in notified:
-                    notified.append(key)
-                    dirty = True
-                    triggered.append({
-                        "memo": memo,
-                        "stage": "time",
-                        "message": f"到点啦：{title}（{time_str}）。尼嘻嘻，我帮你盯着时间呢。",
-                    })
-                    continue
-                # 当天提前提醒（尚未到具体时间）
-                soon_key = f"due:{today_s}"
-                if now < due_dt and soon_key not in notified:
-                    notified.append(soon_key)
-                    dirty = True
-                    triggered.append({
-                        "memo": memo,
-                        "stage": "due",
-                        "message": f"今天 {time_str} 有件备忘：「{title}」哦。",
-                    })
-            else:
-                key = f"due:{today_s}"
+        for m_date in occ_dates:
+            if is_memo_done_on(memo, m_date):
+                continue
+            delta = (m_date - today).days
+            m_s = m_date.isoformat()
+
+            if delta == 0:
+                parsed_t = parse_memo_time(time_str)
+                if parsed_t is not None:
+                    due_dt = datetime.datetime(today.year, today.month, today.day, parsed_t[0], parsed_t[1])
+                    key = f"time:{m_s} {time_str}"
+                    if now >= due_dt and key not in notified:
+                        notified.append(key)
+                        dirty = True
+                        triggered.append({
+                            "memo": memo,
+                            "stage": "time",
+                            "message": f"到点啦：{title}（{time_str}）。尼嘻嘻，我帮你盯着时间呢。",
+                        })
+                        break
+                    soon_key = f"due:{m_s}"
+                    if now < due_dt and soon_key not in notified:
+                        notified.append(soon_key)
+                        dirty = True
+                        triggered.append({
+                            "memo": memo,
+                            "stage": "due",
+                            "message": f"今天 {time_str} 有件备忘：「{title}」哦。",
+                        })
+                        break
+                else:
+                    key = f"due:{m_s}"
+                    if key not in notified:
+                        notified.append(key)
+                        dirty = True
+                        triggered.append({
+                            "memo": memo,
+                            "stage": "due",
+                            "message": f"今天记得「{title}」哦。尼嘻嘻，慢慢处理就好。",
+                        })
+                        break
+            elif 0 < delta <= r_days:
+                key = f"soon:{today_s}:{m_s}"
                 if key not in notified:
                     notified.append(key)
                     dirty = True
                     triggered.append({
                         "memo": memo,
-                        "stage": "due",
-                        "message": f"今天记得「{title}」哦。尼嘻嘻，慢慢处理就好。",
+                        "stage": "soon",
+                        "message": f"还有 {delta} 天就是「{title}」啦，先给你轻轻提个醒。",
                     })
-        elif 0 < delta <= r_days:
-            key = f"soon:{today_s}:{delta}"
-            if key not in notified:
-                notified.append(key)
-                dirty = True
-                triggered.append({
-                    "memo": memo,
-                    "stage": "soon",
-                    "message": f"还有 {delta} 天就是「{title}」啦，先给你轻轻提个醒。",
-                })
-        elif delta < 0 and delta >= -3:
-            key = f"overdue:{today_s}"
-            if key not in notified:
-                notified.append(key)
-                dirty = True
-                triggered.append({
-                    "memo": memo,
-                    "stage": "overdue",
-                    "message": f"「{title}」好像逾期 {-delta} 天了呢……有空再收尾也可以。",
-                })
+                    break
+            elif -3 <= delta < 0:
+                key = f"overdue:{today_s}:{m_s}"
+                if key not in notified:
+                    notified.append(key)
+                    dirty = True
+                    triggered.append({
+                        "memo": memo,
+                        "stage": "overdue",
+                        "message": f"「{title}」好像逾期 {-delta} 天了呢……有空再收尾也可以。",
+                    })
+                    break
 
     return triggered, dirty
 
 
-def get_upcoming_memos(memos: list[dict], today: datetime.date | None = None, horizon_days: int = 14) -> list[tuple[int, dict]]:
-    """返回未来 horizon_days 内（含逾期 3 天内）未完成的备忘，按日期升序。"""
+def get_upcoming_memos(
+    memos: list[dict],
+    today: datetime.date | None = None,
+    horizon_days: int = 14,
+) -> list[tuple[int, datetime.date, dict]]:
+    """返回未来 horizon_days 内（含逾期 3 天内）未完成的备忘发生日期，按日期升序。"""
     today = today or datetime.date.today()
-    rows: list[tuple[int, dict]] = []
+    start_r = today - datetime.timedelta(days=3)
+    end_r = today + datetime.timedelta(days=horizon_days)
+    rows: list[tuple[int, datetime.date, dict]] = []
     for m in memos:
-        if m.get("done"):
-            continue
-        md = parse_memo_date(str(m.get("date", "")))
-        if md is None:
-            continue
-        delta = (md - today).days
-        if -3 <= delta <= horizon_days:
-            rows.append((delta, m))
-    rows.sort(key=lambda x: (x[0], str(x[1].get("time", "99:99"))))
+        for occ in iter_memo_occurrences(m, start_r, end_r):
+            if is_memo_done_on(m, occ):
+                continue
+            delta = (occ - today).days
+            rows.append((delta, occ, m))
+    rows.sort(key=lambda x: (x[0], str(x[2].get("time", "99:99"))))
     return rows

@@ -4,12 +4,17 @@
     "idle_juice",
     "idle_shell",
     "idle_float",
-    "idle_nap"
+    "idle_nap",
+    "yawn",
+    "read",
+    "stretch",
+    "peek_screen"
   ],
   "sleep": [
     "idle_nap"
   ],
   "focus": [
+    "read",
     "idle_shell",
     "idle_juice"
   ],

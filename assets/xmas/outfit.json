@@ -3,12 +3,17 @@
   "idle": [
     "idle_cocoa",
     "idle_star",
-    "idle_doze"
+    "idle_doze",
+    "yawn",
+    "read",
+    "stretch",
+    "peek_screen"
   ],
   "sleep": [
     "idle_doze"
   ],
   "focus": [
+    "read",
     "idle_cocoa",
     "idle_star"
   ],

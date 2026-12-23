@@ -1,8 +1,8 @@
 """
-星光咖啡馆主题 · 月历与备忘录窗口：
-- 深色绒感配色（酒红 / 浅金 / 奶油白 / 柔紫），与桌宠设置页一致
-- 显示阳历/农历代表节日、游戏纪念日与用户生日，悬停与选中展示栞那专属短句
-- 支持增删改查备忘录、设定时间、分类标签、提前提醒天数与完成勾选
+星光咖啡馆主题 · 月历与备忘录窗口（升级版）：
+- 支持每周 / 每月 / 每年重复备忘（按单次日期独立勾选完成）
+- 顶部可选「显示农历」开关（优先调用已安装的 lunar_python / lunardate / zhdate）
+- 显示阳历/农历代表节日、游戏纪念日与用户生日，选中展示栞那专属短句
 - 底部展示近期临期/到期备忘快捷条，点击即可跳转对应日期
 """
 from __future__ import annotations
@@ -33,11 +33,16 @@ from memo_store import (
     CATEGORIES,
     CATEGORY_COLORS,
     REMIND_OPTIONS,
+    REPEAT_OPTIONS,
     collect_events_for_date,
+    get_lunar_label,
     get_upcoming_memos,
+    is_memo_done_on,
     load_memos,
     make_memo,
+    memo_matches_date,
     save_memos,
+    set_memo_done_on,
 )
 
 CALENDAR_STYLE = """
@@ -175,11 +180,8 @@ class DayCell(QFrame):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.cell_date: datetime.date | None = None
-        self.in_month = True
-        self.is_today = False
-        self.is_selected = False
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setMinimumSize(68, 68)
+        self.setMinimumSize(68, 70)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
         lay = QVBoxLayout(self)
@@ -198,11 +200,17 @@ class DayCell(QFrame):
         top.addLayout(self.dot_row)
         lay.addLayout(top)
 
+        lay.addStretch()
+        bottom = QHBoxLayout()
+        bottom.setSpacing(3)
         self.event_lbl = QLabel("")
         self.event_lbl.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom)
-        self.event_lbl.setWordWrap(False)
-        lay.addStretch()
-        lay.addWidget(self.event_lbl)
+        bottom.addWidget(self.event_lbl)
+        bottom.addStretch()
+        self.lunar_lbl = QLabel("")
+        self.lunar_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom)
+        bottom.addWidget(self.lunar_lbl)
+        lay.addLayout(bottom)
 
     def set_data(
         self,
@@ -213,12 +221,9 @@ class DayCell(QFrame):
         events: list[dict],
         memo_count: int,
         done_count: int,
+        show_lunar: bool = False,
     ):
         self.cell_date = d
-        self.in_month = in_month
-        self.is_today = is_today
-        self.is_selected = is_selected
-
         self.num_lbl.setText(str(d.day))
         is_weekend = d.weekday() >= 5
         if is_selected:
@@ -231,9 +236,10 @@ class DayCell(QFrame):
             num_color = "#e6aec2"
         else:
             num_color = "#efe5ea"
-        self.num_lbl.setStyleSheet(f"color: {num_color}; font-size: 14px; font-weight: {'bold' if (is_today or is_selected) else 'normal'};")
+        self.num_lbl.setStyleSheet(
+            f"color: {num_color}; font-size: 14px; font-weight: {'bold' if (is_today or is_selected) else 'normal'};"
+        )
 
-        # clear dot row
         while self.dot_row.count():
             item = self.dot_row.takeAt(0)
             w = item.widget()
@@ -272,7 +278,14 @@ class DayCell(QFrame):
         else:
             self.event_lbl.setText("")
 
-        # Style frame
+        if show_lunar:
+            l_txt = get_lunar_label(d)
+            l_color = "#8e7e8a" if not in_month else "#b5a0ad"
+            self.lunar_lbl.setText(l_txt)
+            self.lunar_lbl.setStyleSheet(f"color: {l_color}; font-size: 9px;")
+        else:
+            self.lunar_lbl.setText("")
+
         if is_selected:
             bg, border = "#5c3348", "1px solid #d98ca9"
         elif is_today:
@@ -295,6 +308,7 @@ class DayCell(QFrame):
 
 class CalendarMemoDialog(QDialog):
     memos_changed = pyqtSignal()
+    lunar_toggled = pyqtSignal(bool)
 
     def __init__(
         self,
@@ -303,6 +317,7 @@ class CalendarMemoDialog(QDialog):
         user_birthday: str = "",
         user_birthday_name: str = "你",
         initial_date: datetime.date | None = None,
+        show_lunar: bool = False,
         parent=None,
     ):
         super().__init__(parent)
@@ -310,6 +325,7 @@ class CalendarMemoDialog(QDialog):
         self.events_data = events_data or {}
         self.user_birthday = user_birthday
         self.user_birthday_name = user_birthday_name or "你"
+        self.show_lunar = bool(show_lunar)
 
         self.today = datetime.date.today()
         self.selected_date = initial_date or self.today
@@ -320,7 +336,7 @@ class CalendarMemoDialog(QDialog):
 
         self.setWindowTitle("星光日历与备忘录 · 明月栞那")
         self.setStyleSheet(CALENDAR_STYLE)
-        self.resize(900, 620)
+        self.resize(920, 640)
         self.setMinimumSize(820, 560)
         self.setWindowFlag(Qt.WindowType.WindowContextHelpButtonHint, False)
 
@@ -348,16 +364,20 @@ class CalendarMemoDialog(QDialog):
         today_btn = QPushButton("回到今天")
         today_btn.clicked.connect(self._jump_today)
 
+        self.lunar_chk = QCheckBox("显示农历")
+        self.lunar_chk.setChecked(self.show_lunar)
+        self.lunar_chk.toggled.connect(self._on_toggle_lunar)
+
         self.month_lbl = QLabel("")
         self.month_lbl.setObjectName("monthTitle")
         nav.addWidget(prev_btn)
         nav.addWidget(self.month_lbl)
         nav.addWidget(next_btn)
         nav.addStretch()
+        nav.addWidget(self.lunar_chk)
         nav.addWidget(today_btn)
         cal_lay.addLayout(nav)
 
-        # Legend
         legend = QLabel(
             '<span style="color:#f09db8;">●</span> 生日　'
             '<span style="color:#c3a0ec;">●</span> 节日/纪念　'
@@ -428,7 +448,6 @@ class CalendarMemoDialog(QDialog):
         self.memo_scroll.setWidget(self.memo_body)
         side_lay.addWidget(self.memo_scroll, 1)
 
-        # Editor box
         editor = QFrame()
         editor.setObjectName("editorBox")
         ed_lay = QVBoxLayout(editor)
@@ -447,25 +466,30 @@ class CalendarMemoDialog(QDialog):
         row_meta.setSpacing(6)
         self.time_input = QLineEdit()
         self.time_input.setPlaceholderText("HH:MM 可选")
-        self.time_input.setMaximumWidth(95)
+        self.time_input.setMaximumWidth(90)
 
         self.cat_combo = QComboBox()
         for c in CATEGORIES:
             self.cat_combo.addItem(c, c)
 
+        self.repeat_combo = QComboBox()
+        for val, label in REPEAT_OPTIONS:
+            self.repeat_combo.addItem(label, val)
+
         self.remind_combo = QComboBox()
         for days, label in REMIND_OPTIONS:
             self.remind_combo.addItem(label, days)
-        self.remind_combo.setCurrentIndex(2)  # default: 提前 1 天
+        self.remind_combo.setCurrentIndex(2)
 
         row_meta.addWidget(self.time_input)
         row_meta.addWidget(self.cat_combo)
+        row_meta.addWidget(self.repeat_combo)
         row_meta.addWidget(self.remind_combo, 1)
         ed_lay.addLayout(row_meta)
 
         self.note_input = QTextEdit()
         self.note_input.setPlaceholderText("补充备注（可选）")
-        self.note_input.setFixedHeight(58)
+        self.note_input.setFixedHeight(56)
         ed_lay.addWidget(self.note_input)
 
         btn_row = QHBoxLayout()
@@ -485,7 +509,6 @@ class CalendarMemoDialog(QDialog):
 
         root.addLayout(body, 1)
 
-        # ---- Bottom strip: Upcoming reminders ----
         up_bar = QFrame()
         up_bar.setObjectName("upcomingBar")
         self.up_lay = QHBoxLayout(up_bar)
@@ -494,6 +517,12 @@ class CalendarMemoDialog(QDialog):
         root.addWidget(up_bar)
 
         self._render_all()
+
+    def _on_toggle_lunar(self, checked: bool):
+        self.show_lunar = bool(checked)
+        self.lunar_toggled.emit(self.show_lunar)
+        self._render_calendar()
+        self._render_side_panel()
 
     def _prev_month(self):
         if self.view_month == 1:
@@ -539,16 +568,11 @@ class CalendarMemoDialog(QDialog):
         while len(dates) < 42:
             dates.append(dates[-1] + datetime.timedelta(days=1))
 
-        counts: dict[str, tuple[int, int]] = {}
-        for m in self.memos:
-            ds = str(m.get("date", ""))
-            total, done = counts.get(ds, (0, 0))
-            counts[ds] = (total + 1, done + (1 if m.get("done") else 0))
-
         for i, cell in enumerate(self.cells):
             d = dates[i]
-            ds = d.isoformat()
-            total, done = counts.get(ds, (0, 0))
+            matched = [m for m in self.memos if memo_matches_date(m, d)]
+            total = len(matched)
+            done = sum(1 for m in matched if is_memo_done_on(m, d))
             evs = collect_events_for_date(d, self.events_data, self.user_birthday, self.user_birthday_name)
             cell.set_data(
                 d=d,
@@ -558,20 +582,19 @@ class CalendarMemoDialog(QDialog):
                 events=evs,
                 memo_count=total,
                 done_count=done,
+                show_lunar=self.show_lunar,
             )
 
     def _render_side_panel(self):
         wk = WEEKDAYS_ZH[self.selected_date.weekday()]
         delta = (self.selected_date - self.today).days
-        if delta == 0:
-            rel = "今天"
-        elif delta == 1:
-            rel = "明天"
-        elif delta > 1:
-            rel = f"{delta} 天后"
-        else:
-            rel = f"{-delta} 天前"
-        self.date_title.setText(f"{self.selected_date.month}月{self.selected_date.day}日 · 周{wk}  （{rel}）")
+        rel = "今天" if delta == 0 else ("明天" if delta == 1 else (f"{delta} 天后" if delta > 1 else f"{-delta} 天前"))
+        lunar_suffix = ""
+        if self.show_lunar:
+            lt = get_lunar_label(self.selected_date)
+            if lt:
+                lunar_suffix = f" · 农历{lt}"
+        self.date_title.setText(f"{self.selected_date.month}月{self.selected_date.day}日 · 周{wk}{lunar_suffix}  （{rel}）")
 
         evs = collect_events_for_date(self.selected_date, self.events_data, self.user_birthday, self.user_birthday_name)
         if evs:
@@ -588,9 +611,8 @@ class CalendarMemoDialog(QDialog):
             if w:
                 w.deleteLater()
 
-        ds = self.selected_date.isoformat()
-        day_memos = [m for m in self.memos if m.get("date") == ds]
-        day_memos.sort(key=lambda m: (bool(m.get("done")), str(m.get("time", "99:99"))))
+        day_memos = [m for m in self.memos if memo_matches_date(m, self.selected_date)]
+        day_memos.sort(key=lambda m: (is_memo_done_on(m, self.selected_date), str(m.get("time", "99:99"))))
 
         if not day_memos:
             empty = QLabel("这天还没有备忘，在下方记一条吧。")
@@ -610,10 +632,11 @@ class CalendarMemoDialog(QDialog):
         lay.setContentsMargins(9, 7, 9, 7)
         lay.setSpacing(3)
 
+        is_done = is_memo_done_on(m, self.selected_date)
         top = QHBoxLayout()
         chk = QCheckBox(str(m.get("title", "")))
-        chk.setChecked(bool(m.get("done")))
-        if m.get("done"):
+        chk.setChecked(is_done)
+        if is_done:
             chk.setStyleSheet("color: #9e9199; text-decoration: line-through;")
         chk.toggled.connect(lambda checked, mid=m["id"]: self._toggle_done(mid, checked))
         top.addWidget(chk, 1)
@@ -628,9 +651,11 @@ class CalendarMemoDialog(QDialog):
         meta_parts = []
         if m.get("time"):
             meta_parts.append(f"🕒 {m['time']}")
+        rep = str(m.get("repeat", "none"))
+        if rep != "none":
+            meta_parts.append(f"重复：{dict(REPEAT_OPTIONS).get(rep, '不重复')}")
         r_days = int(m.get("remind_days_before", 1))
-        r_label = dict(REMIND_OPTIONS).get(r_days, "当天提醒")
-        meta_parts.append(f"提醒：{r_label}")
+        meta_parts.append(f"提醒：{dict(REMIND_OPTIONS).get(r_days, '当天提醒')}")
         meta_lbl = QLabel("  ·  ".join(meta_parts))
         meta_lbl.setObjectName("subHint")
         lay.addWidget(meta_lbl)
@@ -675,19 +700,11 @@ class CalendarMemoDialog(QDialog):
             self.up_lay.addStretch()
             return
 
-        for delta, m in upcoming[:4]:
-            if delta < 0:
-                tag = f"逾期{-delta}天"
-            elif delta == 0:
-                tag = "今天"
-            elif delta == 1:
-                tag = "明天"
-            else:
-                tag = f"{delta}天后"
+        for delta, occ_date, m in upcoming[:4]:
+            tag = f"逾期{-delta}天" if delta < 0 else ("今天" if delta == 0 else ("明天" if delta == 1 else f"{delta}天后"))
             btn = QPushButton(f"{tag} · {m.get('title', '')[:12]}")
             btn.setObjectName("chipBtn")
-            target_d = datetime.date.fromisoformat(m["date"])
-            btn.clicked.connect(lambda _=False, d=target_d: self._select_date(d))
+            btn.clicked.connect(lambda _=False, d=occ_date: self._select_date(d))
             self.up_lay.addWidget(btn)
         self.up_lay.addStretch()
 
@@ -701,6 +718,9 @@ class CalendarMemoDialog(QDialog):
         idx_c = self.cat_combo.findData(m.get("category", "日常"))
         if idx_c >= 0:
             self.cat_combo.setCurrentIndex(idx_c)
+        idx_rep = self.repeat_combo.findData(m.get("repeat", "none"))
+        if idx_rep >= 0:
+            self.repeat_combo.setCurrentIndex(idx_rep)
         idx_r = self.remind_combo.findData(int(m.get("remind_days_before", 1)))
         if idx_r >= 0:
             self.remind_combo.setCurrentIndex(idx_r)
@@ -722,6 +742,7 @@ class CalendarMemoDialog(QDialog):
             return
         time_str = self.time_input.text().strip()
         cat = str(self.cat_combo.currentData())
+        rep = str(self.repeat_combo.currentData())
         r_days = int(self.remind_combo.currentData())
         note = self.note_input.toPlainText().strip()
 
@@ -731,9 +752,9 @@ class CalendarMemoDialog(QDialog):
                     m["title"] = title
                     m["time"] = time_str
                     m["category"] = cat
+                    m["repeat"] = rep
                     m["remind_days_before"] = r_days
                     m["note"] = note
-                    # Reset notified if user updated date/time/remind window
                     m["notified"] = []
                     break
         else:
@@ -745,6 +766,7 @@ class CalendarMemoDialog(QDialog):
                     time_str=time_str,
                     category=cat,
                     remind_days_before=r_days,
+                    repeat=rep,
                 )
             )
         save_memos(self.memos_path, self.memos)
@@ -755,7 +777,7 @@ class CalendarMemoDialog(QDialog):
     def _toggle_done(self, memo_id: str, done: bool):
         for m in self.memos:
             if m.get("id") == memo_id:
-                m["done"] = bool(done)
+                set_memo_done_on(m, self.selected_date, done)
                 break
         save_memos(self.memos_path, self.memos)
         self._render_all()

@@ -4,12 +4,17 @@
     "idle_coffee",
     "idle_paws",
     "idle_butterfly",
-    "shy"
+    "shy",
+    "yawn",
+    "read",
+    "stretch",
+    "peek_screen"
   ],
   "sleep": [
     "happy"
   ],
   "focus": [
+    "read",
     "idle_coffee",
     "idle_butterfly"
   ],

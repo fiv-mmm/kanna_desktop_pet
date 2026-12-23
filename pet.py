@@ -179,6 +179,7 @@ def load_config() -> dict:
         "peek_idle_seconds": 90,
         "foreground_sense_enabled": True,
         "mini_clock_enabled": False,
+        "calendar_show_lunar": False,
         "auto_facing": True,
         "manual_facing": "left",
         "edge_snap": True,
@@ -206,20 +207,61 @@ def save_config(cfg: dict) -> None:
         pass
 
 
-def pick_auto_outfit(now: datetime.datetime | None = None, weather_kind: str = "unknown", snow_coat: bool = True) -> str:
+def pick_auto_outfit(
+    now: datetime.datetime | None = None,
+    weather_kind: str = "unknown",
+    snow_coat: bool = True,
+    event_name: str = "",
+    available: set[str] | None = None,
+) -> str:
     now = now or datetime.datetime.now()
     hour = now.hour
     month = now.month
+    weekday = now.weekday()
+
+    def ok(key: str) -> bool:
+        return (available is None) or (key in available)
+
+    # 1) 节日限定服装优先
+    if any(k in event_name for k in ("圣诞", "平安夜")) and ok("xmas"):
+        return "xmas"
+    if any(k in event_name for k in ("除夕", "春节", "元宵", "中秋", "端午", "七夕")) and ok("qipao"):
+        return "qipao"
+
+    # 2) 天气联动服装
+    if snow_coat and weather_kind == "snow" and ok("coat"):
+        return "coat"
+    if weather_kind == "rain" and ok("raincoat"):
+        return "raincoat"
+
+    # 3) 深夜时段（周末 23:00 后彩蛋兔耳装）
     if hour >= 22 or hour < 6:
-        return "reaper"
-    if snow_coat and weather_kind == "snow":
-        return "coat"
+        if weekday in (4, 5) and (hour >= 23 or hour < 2) and ok("bunny"):
+            return "bunny"
+        return "reaper" if ok("reaper") else "waitress"
+
+    # 4) 傍晚与睡前家居时段
     if 19 <= hour < 22:
-        return "roomwear" if hour % 2 == 1 else "white_shirt"
-    if month in (11, 12, 1, 2) and (now.weekday() >= 5 or hour >= 16):
+        cand = "roomwear" if hour % 2 == 1 else "white_shirt"
+        return cand if ok(cand) else "waitress"
+
+    # 5) 盛夏（6-8 月）季节轮换
+    if month in (6, 7, 8):
+        if hour == 18 and ok("yukata"):
+            return "yukata"
+        if weekday >= 5 and 10 <= hour < 18 and weather_kind == "clear" and ok("swimwear"):
+            return "swimwear"
+        if weekday >= 5 and ok("yukata"):
+            return "yukata"
+
+    # 6) 秋冬（11-2 月）
+    if month in (11, 12, 1, 2) and (weekday >= 5 or hour >= 16) and ok("coat"):
         return "coat"
-    if month in (3, 4, 5, 9, 10) and now.weekday() >= 5:
+
+    # 7) 春秋周末（3-5 / 9-10 月）
+    if month in (3, 4, 5, 9, 10) and weekday >= 5 and ok("pink_dress"):
         return "pink_dress"
+
     return "waitress"
 
 
@@ -449,14 +491,20 @@ class KannaDesktopPet(QWidget):
         self.sprites: dict[str, dict[str, QPixmap]] = {}
         self._load_all_sprites()
 
+        self.events_data = self._load_events()
+        self.active_event: dict | None = self._find_today_event()
+
         self.weather = WeatherInfo(city=str(self.cfg.get("weather_city", "")))
         self.outfit = self.cfg.get("current_outfit", "waitress")
         if self.outfit not in self.sprites:
             self.outfit = "waitress"
         if self.cfg.get("auto_outfit", True):
+            event_name = str(self.active_event.get("name", "")) if self.active_event else ""
             self.outfit = pick_auto_outfit(
                 weather_kind=self.weather.kind,
                 snow_coat=bool(self.cfg.get("weather_coat_on_snow", True)),
+                event_name=event_name,
+                available=set(self.sprites.keys()),
             )
 
         self.pet_size = int(self.cfg.get("size", 240))
@@ -517,8 +565,6 @@ class KannaDesktopPet(QWidget):
         self.hover_started_at = 0.0
         self.quote_shown = False
         self.quote_bubble = HoverQuoteBubble()
-        self.events_data = self._load_events()
-        self.active_event: dict | None = self._find_today_event()
         self.last_interaction_at = time.monotonic()
         self.peeking_side: str | None = None  # 'left' | 'right' | None
         self.peek_base_x = 0
@@ -603,9 +649,12 @@ class KannaDesktopPet(QWidget):
     def _on_weather_updated(self, info: WeatherInfo):
         self.weather = info
         if self.cfg.get("auto_outfit", True):
+            event_name = str(self.active_event.get("name", "")) if self.active_event else ""
             desired = pick_auto_outfit(
                 weather_kind=self.weather.kind,
                 snow_coat=bool(self.cfg.get("weather_coat_on_snow", True)),
+                event_name=event_name,
+                available=set(self.sprites.keys()),
             )
             if desired != self.outfit and not self.dragging:
                 self.switch_outfit(desired, manual=False)
@@ -1056,9 +1105,12 @@ class KannaDesktopPet(QWidget):
 
         if self.cfg.get("auto_outfit", True) and not self.dragging and now_m >= self.next_auto_check:
             self.next_auto_check = now_m + 60.0
+            event_name = str(self.active_event.get("name", "")) if self.active_event else ""
             desired = pick_auto_outfit(
                 weather_kind=self.weather.kind,
                 snow_coat=bool(self.cfg.get("weather_coat_on_snow", True)),
+                event_name=event_name,
+                available=set(self.sprites.keys()),
             )
             if desired != self.outfit:
                 self.switch_outfit(desired, manual=False)
@@ -1579,12 +1631,18 @@ class KannaDesktopPet(QWidget):
             events_data=self.events_data,
             user_birthday=str(self.cfg.get("user_birthday", "")),
             user_birthday_name=str(self.cfg.get("user_birthday_name", "你")),
+            show_lunar=bool(self.cfg.get("calendar_show_lunar", False)),
             parent=None,
         )
         dlg.setWindowIcon(self.app_icon)
         dlg.memos_changed.connect(self._check_memo_reminders)
+        dlg.lunar_toggled.connect(self._on_calendar_lunar_toggled)
         self.calendar_dialog = dlg
         dlg.show()
+
+    def _on_calendar_lunar_toggled(self, checked: bool):
+        self.cfg["calendar_show_lunar"] = bool(checked)
+        save_config(self.cfg)
 
     def _check_memo_reminders(self):
         if not MEMOS_PATH.exists():
@@ -1691,10 +1749,13 @@ class KannaDesktopPet(QWidget):
         self.cfg["auto_outfit"] = checked
         save_config(self.cfg)
         if checked:
+            event_name = str(self.active_event.get("name", "")) if self.active_event else ""
             self.switch_outfit(
                 pick_auto_outfit(
                     weather_kind=self.weather.kind,
                     snow_coat=bool(self.cfg.get("weather_coat_on_snow", True)),
+                    event_name=event_name,
+                    available=set(self.sprites.keys()),
                 ),
                 manual=False,
             )

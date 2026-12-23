@@ -4,12 +4,17 @@
     "idle_fan",
     "idle_tea",
     "idle_dimsum",
-    "idle_doze"
+    "idle_doze",
+    "yawn",
+    "read",
+    "stretch",
+    "peek_screen"
   ],
   "sleep": [
     "idle_doze"
   ],
   "focus": [
+    "read",
     "idle_tea",
     "idle_fan"
   ],

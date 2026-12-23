@@ -4,12 +4,17 @@
     "idle_umbrella",
     "idle_butterfly",
     "idle_hood",
-    "idle_frog"
+    "idle_frog",
+    "yawn",
+    "read",
+    "stretch",
+    "peek_screen"
   ],
   "sleep": [
     "idle_hood"
   ],
   "focus": [
+    "read",
     "idle_butterfly",
     "idle_umbrella"
   ],
