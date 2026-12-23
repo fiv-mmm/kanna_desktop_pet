@@ -52,6 +52,8 @@ DEFAULT_FOCUS_ORDER = {
 }
 
 DEFAULT_STEAM = {"idle_coffee", "idle_mug", "idle_tea", "idle_cocoa"}
+# assets/ 下的非服装资源目录，扫描皮肤包时应跳过，避免被误认为一套换装
+NON_OUTFIT_DIRS = {"ui", "fonts", "icons", "__pycache__"}
 BUILT_IN_ORDER = [
     "waitress", "reaper", "coat", "pink_dress", "roomwear", "white_shirt",
     "yukata", "raincoat", "xmas", "swimwear", "qipao", "bunny",
@@ -158,7 +160,7 @@ def scan_outfit_packs(assets_dir: Path, external_skins_dir: Path) -> list[Outfit
 
     if assets_dir.exists():
         for child in sorted(assets_dir.iterdir()):
-            if child.is_dir():
+            if child.is_dir() and child.name not in NON_OUTFIT_DIRS:
                 pack = _load_pack_from_folder(child, is_external=False)
                 if pack is not None:
                     packs[pack.key] = pack

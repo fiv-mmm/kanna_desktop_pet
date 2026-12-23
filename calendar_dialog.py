@@ -165,36 +165,34 @@ class DayCell(QFrame):
         super().__init__(parent)
         self.cell_date: datetime.date | None = None
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setMinimumSize(68, 70)
+        self.setMinimumSize(78, 76)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(6, 5, 6, 5)
+        lay.setContentsMargins(7, 6, 7, 6)
         lay.setSpacing(2)
 
+        # 顶部：日期数字 + 农历短标签在左，分类图标在右
         top = QHBoxLayout()
-        top.setSpacing(3)
+        top.setSpacing(4)
         self.num_lbl = QLabel("")
-        self.num_lbl.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        self.num_lbl.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         top.addWidget(self.num_lbl)
+        self.lunar_lbl = QLabel("")
+        self.lunar_lbl.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        top.addWidget(self.lunar_lbl)
         top.addStretch()
 
         self.dot_row = QHBoxLayout()
-        self.dot_row.setSpacing(3)
+        self.dot_row.setSpacing(2)
         top.addLayout(self.dot_row)
         lay.addLayout(top)
 
         lay.addStretch()
-        bottom = QHBoxLayout()
-        bottom.setSpacing(3)
+        # 底部：节日 / 备忘文字独占一行，不再与农历互相挤压
         self.event_lbl = QLabel("")
         self.event_lbl.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom)
-        bottom.addWidget(self.event_lbl)
-        bottom.addStretch()
-        self.lunar_lbl = QLabel("")
-        self.lunar_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom)
-        bottom.addWidget(self.lunar_lbl)
-        lay.addLayout(bottom)
+        lay.addWidget(self.event_lbl)
 
     def set_data(
         self,
@@ -231,9 +229,9 @@ class DayCell(QFrame):
                 w.deleteLater()
 
         def add_icon(icon_name: str, from_dialogue: bool = False):
-            icon = dialogue_icon(icon_name, 12) if from_dialogue else calendar_icon(icon_name, 12)
+            icon = dialogue_icon(icon_name, 10) if from_dialogue else calendar_icon(icon_name, 10)
             lbl = QLabel()
-            lbl.setPixmap(icon.pixmap(12, 12))
+            lbl.setPixmap(icon.pixmap(10, 10))
             self.dot_row.addWidget(lbl)
 
         has_bday = any(e["kind"] == "birthday" for e in events)
@@ -267,7 +265,7 @@ class DayCell(QFrame):
             l_txt = get_lunar_label(d)
             l_color = "#8E7E8A" if not in_month else "#C9B7AE"
             self.lunar_lbl.setText(l_txt)
-            self.lunar_lbl.setStyleSheet(f"color: {l_color}; font-size: 9px;")
+            self.lunar_lbl.setStyleSheet(f"color: {l_color}; font-size: 9px; margin-left: 2px;")
         else:
             self.lunar_lbl.setText("")
 
@@ -322,8 +320,8 @@ class CalendarMemoDialog(QDialog):
 
         self.setWindowTitle("星光日历与备忘录 · 明月栞那")
         self.setStyleSheet(CALENDAR_STYLE)
-        self.resize(920, 640)
-        self.setMinimumSize(820, 560)
+        self.resize(1020, 700)
+        self.setMinimumSize(900, 620)
         self.setWindowFlag(Qt.WindowType.WindowContextHelpButtonHint, False)
 
         root = QVBoxLayout(self)
@@ -450,11 +448,16 @@ class CalendarMemoDialog(QDialog):
         self.title_input.setPlaceholderText("想记下什么？（例如：交报告、买咖啡豆）")
         ed_lay.addWidget(self.title_input)
 
-        row_meta = QHBoxLayout()
-        row_meta.setSpacing(6)
+        row_meta = QVBoxLayout()
+        row_meta.setSpacing(7)
+        row_meta_1 = QHBoxLayout()
+        row_meta_1.setSpacing(8)
+        row_meta_2 = QHBoxLayout()
+        row_meta_2.setSpacing(8)
+
         self.time_input = QLineEdit()
         self.time_input.setPlaceholderText("HH:MM 可选")
-        self.time_input.setMaximumWidth(90)
+        self.time_input.setMaximumWidth(115)
 
         self.cat_combo = QComboBox()
         for c in CATEGORIES:
@@ -477,10 +480,12 @@ class CalendarMemoDialog(QDialog):
                 self.remind_combo.addItem(icon, label, days)
         self.remind_combo.setCurrentIndex(2)
 
-        row_meta.addWidget(self.time_input)
-        row_meta.addWidget(self.cat_combo)
-        row_meta.addWidget(self.repeat_combo)
-        row_meta.addWidget(self.remind_combo, 1)
+        row_meta_1.addWidget(self.time_input)
+        row_meta_1.addWidget(self.cat_combo, 1)
+        row_meta_2.addWidget(self.repeat_combo, 1)
+        row_meta_2.addWidget(self.remind_combo, 1)
+        row_meta.addLayout(row_meta_1)
+        row_meta.addLayout(row_meta_2)
         ed_lay.addLayout(row_meta)
 
         self.note_input = QTextEdit()
