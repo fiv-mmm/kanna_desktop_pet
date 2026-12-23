@@ -24,12 +24,12 @@
 - **热加载皮肤包（`skins/`）**：往 exe/脚本同级 `skins/<文件夹名>/` 放入透明 PNG 和可选 `outfit.json`，右键或托盘点击 **「刷新皮肤包」** 即可即时识别，支持自定义显示名、待机/睡眠/专注姿态与专属台词。
 
 ### 氛围与互动
-- **悬停极简小签（`quotes.json`）**：平时零文字干扰；鼠标停在她身上约 1.6 秒后，头顶柔和淡入一句贴合当前服装、天气、时段、节日或番茄钟状态的栞那短句（含口头禅「尼嘻嘻」）。对话框采用星夜/午后双主题描金底框（06:00–17:59 日间奶油版，其余时段夜间天鹅绒版）、灵蝶/弯月角标、常驻「明月栞那」铭牌与菱形指针素材，全局使用霞鹜文楷字体。可自行编辑 `quotes.json`，也可随时关闭。
+- **悬停极简小签（`data/quotes.json`）**：平时零文字干扰；鼠标停在她身上约 1.6 秒后，头顶柔和淡入一句贴合当前服装、天气、时段、节日或番茄钟状态的栞那短句（含口头禅「尼嘻嘻」）。对话框采用星夜/午后双主题描金底框（06:00–17:59 日间奶油版，其余时段夜间天鹅绒版）、灵蝶/弯月角标、常驻「明月栞那」铭牌与菱形指针素材，全局使用霞鹜文楷字体。可自行编辑 `data/quotes.json`（或在程序根目录放一份 `quotes.json` 覆盖内置默认值），也可随时关闭。
 - **描金菜单与图标**：右键及托盘菜单统一为深色天鹅绒描金样式并配 8 枚托盘图标；日历分类、重复、农历与新增按钮配 6 枚专属图标。
 - **猫妖精「御帝」伴游**：按原作猫妖精（ケット・シー / Cait Sith）设定绘制的 9 动作独立素材（金王冠、黑红小斗篷、红领结与琥珀金眼），偶尔沿任务栏迈绅士步过来，在栞那脚边端坐、品咖啡、查账本、伸懒腰或蜷缩打盹，还会追灵蝶、蹲咖啡杯探头；深夜与番茄钟专注时自动切换对应姿态，也可在菜单手动召唤。
 - **物理细节与光影**：轻柔呼吸起伏、脚底接触阴影与光标微视差、拖拽悬空微倾与落地回弹、跨屏幕中线自动镜像朝向、多屏贴边吸附、贴边闲置半藏探头（鼠标靠近自动出来）。
 - **昼夜光影色调流转**：清晨暖金、黄昏橘粉、深夜微冷月光色调（仅叠加在角色像素轮廓内）。
-- **实时天气联动（免 Key，Open-Meteo）**：内置省市列表（`provinces_cities.json`）快速选择地区，支持雨丝、飘雪、晴天暖光微尘及断网自动降级。
+- **实时天气联动（免 Key，Open-Meteo）**：内置省市列表（`data/provinces_cities.json`）快速选择地区，支持雨丝、飘雪、晴天暖光微尘及断网自动降级。
 
 ### 日历、备忘与系统体验
 - **星光日历与备忘录（`calendar_dialog.py` / `memo_store.py`）**：
@@ -41,15 +41,29 @@
 - **极简小时钟 / 倒数日 & 可滚动设置面板**：底部固定操作按钮的深色设置面板支持尺寸预设、透明度、呼吸幅度、粒子密度、光影强度、生日与称呼、天气省市、闲置阈值、番茄钟时长等调节。
 - **全局快捷键 & 开机自启**：`Ctrl+Shift+K` 显示/隐藏，`Ctrl+Shift+P` 开关鼠标穿透；托盘与设置面板均可开关 Windows 开机自启。
 
-## 主要文件结构
+## 项目结构
 
-- `pet.py`：主程序、渲染循环、粒子、自动换装、描金对话气泡与菜单
-- `dialogue_bubble.py` / `ui_theme.py` / `assets/ui/dialogue/` / `assets/icons/` / `assets/fonts/`：双主题对话气泡组件、霞鹜文楷字体、气泡与菜单/日历图标素材及主题样式
-- `calendar_dialog.py` / `memo_store.py`：星光日历界面、备忘录持久化与临期提醒逻辑
-- `settings_dialog.py`：可滚动深色设置面板
-- `skin_loader.py`：内置与外部 `skins/` 热加载管理器
-- `mikado_cat.py` / `assets/mikado/`：猫妖精「御帝」9 动作伴游组件与素材
-- `weather.py` / `provinces_cities.json`：Open-Meteo 天气拉取与省市选择器数据
-- `quotes.json` / `events.json`：12 套服装台词库、节日（含自动农历规则）与生日配置
-- `platform_win.py`：Windows 原生全屏检测、闲置时间、前台窗口轻量感应与开机自启
-- `build_exe.bat` / `make_icon.py`：Windows 单文件打包脚本与图标生成工具
+```text
+kanna_desktop_pet/
+├─ pet.py                    # 主程序入口、渲染循环、自动换装、描金菜单
+├─ dialogue_bubble.py        # 双主题描金对话气泡组件（霞鹜文楷 + PNG 素材）
+├─ ui_theme.py               # 主题色板、字体注册、图标与素材加载
+├─ calendar_dialog.py        # 星光日历与备忘录窗口
+├─ memo_store.py             # 备忘录持久化、农历与提醒逻辑
+├─ settings_dialog.py        # 可滚动深色设置面板
+├─ skin_loader.py            # 内置服饰与 skins/ 外部皮肤包加载
+├─ mikado_cat.py             # 猫妖精「御帝」伴游组件
+├─ weather.py                # Open-Meteo 天气拉取
+├─ platform_win.py           # Windows 全屏检测、闲置与开机自启
+├─ data/                     # 可编辑数据：quotes.json / events.json / provinces_cities.json
+├─ assets/                   # 素材资源：12 套服饰、mikado/、ui/dialogue/、icons/、fonts/
+├─ tools/                    # 维护脚本：make_icon.py / clean_white_bg.py
+├─ docs/previews/            # 12 套服饰素材总览拼图
+├─ build_exe.bat             # Windows 一键打包脚本
+├─ requirements.txt
+└─ .github/workflows/        # GitHub Actions 自动打包 EXE
+```
+
+- `data/quotes.json`：12 套服装台词库；`data/events.json`：节日（含自动农历规则）与生日配置；`data/provinces_cities.json`：天气省市列表。在程序根目录放置同名 `quotes.json` / `events.json` 可覆盖内置默认值。
+- `tools/make_icon.py`：将任意图片生成多尺寸 `assets/app_icon.ico`；`tools/clean_white_bg.py`：清理素材残留白底与白边（默认仅统计，加 `--apply` 就地处理）。
+- 运行时在程序同级目录生成 `config.json`、`memos.json`、`skins/`，打包/缓存产物（`build/`、`dist/`、`*.spec`、`__pycache__/`）已被 `.gitignore` 忽略。

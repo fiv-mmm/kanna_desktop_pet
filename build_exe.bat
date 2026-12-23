@@ -18,7 +18,7 @@ if errorlevel 1 (
 )
 
 echo [2/3] 正在打包单文件 EXE
-"%PY%" -m PyInstaller --noconfirm --clean --onefile --windowed --name "KannaPet" --icon "assets\app_icon.ico" --add-data "assets;assets" --add-data "quotes.json;." --add-data "events.json;." --add-data "provinces_cities.json;." pet.py
+"%PY%" -m PyInstaller --noconfirm --clean --onefile --windowed --name "KannaPet" --icon "assets\app_icon.ico" --add-data "assets;assets" --add-data "data;data" pet.py
 if errorlevel 1 (
     echo [错误] PyInstaller 打包失败，请查看上方报错。
     if not defined CI pause

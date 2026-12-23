@@ -18,3 +18,7 @@ skins/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local workspace data / temporary backups
+.workbuddy/
+_extract/

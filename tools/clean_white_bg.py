@@ -7,8 +7,8 @@
    （alpha 通道完全不动，只修颜色，所以不会改变造型与柔边）
 
 用法：
-    python clean_white_bg.py            # 只统计，不改文件
-    python clean_white_bg.py --apply    # 就地清理 assets/ 下全部 PNG
+    python tools/clean_white_bg.py            # 只统计，不改文件
+    python tools/clean_white_bg.py --apply    # 就地清理 assets/ 下全部 PNG
 """
 import os
 import sys
@@ -18,7 +18,7 @@ import numpy as np
 from PIL import Image
 from collections import deque
 
-ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
+ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets")
 WHITE_THR = 244        # 近白阈值（RGB 最小通道）
 ALPHA_OPAQUE = 250     # 视为不透明
 MIN_AREA = 30          # 残留白块最小面积（像素）

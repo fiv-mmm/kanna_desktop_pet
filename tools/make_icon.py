@@ -3,13 +3,13 @@
 居中裁切并导出为多尺寸 Windows 图标 assets/app_icon.ico。
 
 用法：
-    python make_icon.py path/to/your_image.png
+    python tools/make_icon.py path/to/your_image.png
 """
 import sys
 from pathlib import Path
 from PIL import Image, ImageDraw
 
-OUT_PATH = Path(__file__).resolve().parent / "assets" / "app_icon.ico"
+OUT_PATH = Path(__file__).resolve().parent.parent / "assets" / "app_icon.ico"
 
 
 def main():

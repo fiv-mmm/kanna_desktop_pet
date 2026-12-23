@@ -16,7 +16,7 @@ if getattr(sys, "frozen", False):
     _RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
 else:
     _RESOURCE_DIR = Path(__file__).resolve().parent
-PROVINCES_PATH = _RESOURCE_DIR / "provinces_cities.json"
+PROVINCES_PATH = _RESOURCE_DIR / "data" / "provinces_cities.json"
 
 
 def load_regions() -> list:
