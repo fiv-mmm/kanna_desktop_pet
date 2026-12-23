@@ -18,7 +18,7 @@ if getattr(sys, "frozen", False):
 else:
     ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 
-DIALOGUE_DIR = ASSETS_DIR / "dialogue_ui"
+DIALOGUE_DIR = ASSETS_DIR / "ui" / "dialogue"
 TRAY_ICON_DIR = ASSETS_DIR / "icons" / "tray"
 CALENDAR_ICON_DIR = ASSETS_DIR / "icons" / "calendar"
 FONT_PATH = ASSETS_DIR / "fonts" / "LXGWWenKai-Regular.ttf"

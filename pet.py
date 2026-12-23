@@ -11,7 +11,6 @@ from pathlib import Path
 from PyQt6.QtCore import (
     QAbstractNativeEventFilter,
     QPoint,
-    QPointF,
     QRect,
     QRectF,
     Qt,
@@ -23,7 +22,6 @@ from PyQt6.QtGui import (
     QActionGroup,
     QColor,
     QCursor,
-    QFontMetrics,
     QIcon,
     QPainter,
     QPainterPath,
@@ -33,22 +31,13 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
+from dialogue_bubble import HoverQuoteBubble
 from ui_theme import (
-    DAY_BG,
-    DAY_BORDER,
-    DAY_INNER,
-    DAY_TEXT,
     MENU_STYLE,
-    NIGHT_BG,
-    NIGHT_BORDER,
-    NIGHT_INNER,
-    NIGHT_TEXT,
     calendar_icon,
     dialogue_icon,
-    dialogue_pixmap,
     init_app_font,
     tray_icon,
-    ui_font,
 )
 from mikado_cat import MikadoCompanion
 from platform_win import (
@@ -411,269 +400,6 @@ class HotkeyFilter(QAbstractNativeEventFilter):
                     self.on_toggle_ct()
                     return True, 0
         return False, 0
-
-
-NIGHT_OUTFITS = {"reaper", "xmas", "qipao", "bunny"}
-
-
-def bubble_theme_for(outfit: str, now: datetime.datetime | None = None) -> str:
-    """按 UI_DESIGN_SPEC 选择星夜深色 / 午后亮色气泡主题。"""
-    now = now or datetime.datetime.now()
-    if outfit in NIGHT_OUTFITS or now.hour >= 19 or now.hour < 6:
-        return "night"
-    return "day"
-
-
-class HoverQuoteBubble(QWidget):
-    """星光咖啡馆描金对话气泡：昼夜双主题、灵蝶/弯月角标、铭牌、金角花与菱形指针。"""
-
-    ML, MT, MR, MB = 30, 30, 16, 22
-    PAD_X, PAD_Y = 40, 22
-    MAX_TEXT_W = 220
-    FONT_PX = 14
-    LINE_H = 22
-    LETTER_SPACING = 0.4
-    FRAME_W, FRAME_H = 640.0, 176.0
-    FRAME_LEFT, FRAME_RIGHT = 80.0, 560.0
-    TOP_H, MID_H, BOT_H = 56.0, 80.0, 40.0
-    TAIL_L, TAIL_R = 280.0, 360.0
-
-    def __init__(self):
-        super().__init__()
-        self.setWindowFlags(
-            Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.Tool
-            | Qt.WindowType.WindowStaysOnTopHint
-            | Qt.WindowType.WindowTransparentForInput
-        )
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        self._text = ""
-        self._theme = "night"
-        self._with_nameplate = False
-        self._is_reminder = False
-        self._opacity = 0.0
-        self._target_opacity = 0.0
-        self._breath_phase = 0.0
-        self._rise = 0.0
-        self._base_pos: QPoint | None = None
-
-    @classmethod
-    def _text_font(cls):
-        font = ui_font(10.5)
-        font.setPixelSize(cls.FONT_PX)
-        return font
-
-    def _line_w(self, text: str, fm: QFontMetrics) -> float:
-        return fm.horizontalAdvance(text) + self.LETTER_SPACING * max(0, len(text) - 1)
-
-    def _wrap_text(self, text: str, fm: QFontMetrics, max_w: float) -> list[str]:
-        lines: list[str] = []
-        cur = ""
-        for ch in text:
-            if ch == "\n":
-                lines.append(cur)
-                cur = ""
-                continue
-            cand = cur + ch
-            if cur and self._line_w(cand, fm) > max_w:
-                lines.append(cur)
-                cur = ch
-            else:
-                cur = cand
-        if cur:
-            lines.append(cur)
-        lines = lines or [""]
-
-        # 两行时在标点处寻找更均衡的断句，避免末行只剩一两个字
-        if len(lines) == 2 and len(text) <= 40:
-            cur_diff = abs(self._line_w(lines[0], fm) - self._line_w(lines[1], fm))
-            best = None
-            for i, ch in enumerate(text):
-                if ch in "，。？！、；：…" and 0 < i < len(text) - 1:
-                    a, b = text[:i + 1], text[i + 1:]
-                    wa, wb = self._line_w(a, fm), self._line_w(b, fm)
-                    if max(wa, wb) <= max_w:
-                        diff = abs(wa - wb)
-                        if best is None or diff < best[0]:
-                            best = (diff, [a, b])
-            if best is not None and best[0] < cur_diff:
-                lines = best[1]
-        return lines
-
-    def set_quote(
-        self,
-        text: str,
-        theme: str = "night",
-        nameplate: bool = False,
-        reminder: bool = False,
-    ):
-        self._text = text
-        self._theme = "night" if theme == "night" else "day"
-        self._with_nameplate = bool(nameplate)
-        self._is_reminder = bool(reminder)
-        font = self._text_font()
-        fm = QFontMetrics(font)
-        lines = self._wrap_text(text, fm, self.MAX_TEXT_W)
-        max_line_w = max(self._line_w(line, fm) for line in lines)
-        box_w = int(min(self.MAX_TEXT_W, max(150, max_line_w)) + self.PAD_X * 2)
-        box_h = int(max(54, len(lines) * self.LINE_H + self.PAD_Y * 2))
-        self.resize(box_w + self.ML + self.MR, box_h + self.MT + self.MB)
-        self.update()
-
-    def fade_in(self):
-        self._target_opacity = 1.0
-        self._rise = 6.0
-        if not self.isVisible():
-            self.setWindowOpacity(0.0)
-            self.show()
-
-    def fade_out(self):
-        self._target_opacity = 0.0
-
-    def step_fade(self, dt: float):
-        if self.isVisible():
-            self._breath_phase += dt
-            if self._rise > 0:
-                self._rise = max(0.0, self._rise - dt * 27.0)
-                if self._base_pos is not None:
-                    self.move(self._base_pos.x(), self._base_pos.y() - int(round(self._rise)))
-            self.update()
-        if abs(self._opacity - self._target_opacity) < 0.01:
-            self._opacity = self._target_opacity
-            if self._opacity <= 0.0 and self.isVisible():
-                self.hide()
-            return
-        speed = 4.2 if self._target_opacity > self._opacity else 5.0
-        if self._target_opacity > self._opacity:
-            self._opacity = min(self._target_opacity, self._opacity + dt * speed)
-        else:
-            self._opacity = max(self._target_opacity, self._opacity - dt * speed)
-        self.setWindowOpacity(self._opacity)
-
-    def position_above(self, pet_rect: QRect):
-        screen = QApplication.screenAt(pet_rect.center()) or QApplication.primaryScreen()
-        avail = screen.availableGeometry() if screen else QRect(0, 0, 1920, 1080)
-        x = pet_rect.center().x() - self.width() // 2
-        y = pet_rect.top() - self.height() + 8
-        x = max(avail.left() + 8, min(avail.right() - self.width() - 8, x))
-        y = max(avail.top() + 8, y)
-        self._base_pos = QPoint(x, y)
-        self.move(x, y - int(round(self._rise)))
-
-    def _draw_frame(self, p: QPainter, box: QRectF):
-        """按实例图分段伸缩 640x176 底框：四角卷草、右下箭头与底部菱形保持原样不拉伸。"""
-        night = self._theme == "night"
-        src = dialogue_pixmap("bubble_night_velvet.png" if night else "bubble_day_cream.png")
-        bg = NIGHT_BG if night else DAY_BG
-        border = NIGHT_BORDER if night else DAY_BORDER
-        inner = NIGHT_INNER if night else DAY_INNER
-        if src.isNull():
-            p.setBrush(bg)
-            p.setPen(QPen(border, 1.5))
-            p.drawRoundedRect(box, 12.0, 12.0)
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(inner, 1.0))
-            p.drawRoundedRect(box.adjusted(6, 6, -6, -6), 8.0, 8.0)
-            return
-
-        x, y, tw, th = box.left(), box.top(), box.width(), box.height()
-        right_w = self.FRAME_W - self.FRAME_RIGHT
-        center_w = tw - self.FRAME_LEFT - right_w
-        if center_w <= 0:
-            p.drawPixmap(box, src)
-            return
-
-        t_h = min(self.TOP_H, th * 0.36)
-        b_h = min(self.BOT_H, th * 0.38)
-        m_h = max(0.0, th - t_h - b_h)
-        if m_h <= 0.0:
-            t_h, b_h, m_h = th * 0.55, th * 0.45, 0.0
-        src_top, src_mid, src_bot = self.TOP_H, self.MID_H, self.BOT_H
-        tail_w = self.TAIL_R - self.TAIL_L
-        ext_w = tw / 2.0 - tail_w / 2.0 - self.FRAME_LEFT
-
-        def blit(dx, dy, dw, dh, sx, sy, sw, sh):
-            if dw > 0 and dh > 0 and sw > 0 and sh > 0:
-                p.drawPixmap(QRectF(dx, dy, dw, dh), src, QRectF(sx, sy, sw, sh))
-
-        # 顶带：左右卷草角固定、中段水平拉伸
-        blit(x, y, self.FRAME_LEFT, t_h, 0, 0, self.FRAME_LEFT, src_top)
-        blit(x + self.FRAME_LEFT, y, center_w, t_h, self.FRAME_LEFT, 0, self.FRAME_RIGHT - self.FRAME_LEFT, src_top)
-        blit(x + tw - right_w, y, right_w, t_h, self.FRAME_RIGHT, 0, right_w, src_top)
-        # 中带：左右竖边框 + 纯色中段
-        blit(x, y + t_h, self.FRAME_LEFT, m_h, 0, src_top, self.FRAME_LEFT, src_mid)
-        blit(x + self.FRAME_LEFT, y + t_h, center_w, m_h, self.FRAME_LEFT, src_top, self.FRAME_RIGHT - self.FRAME_LEFT, src_mid)
-        blit(x + tw - right_w, y + t_h, right_w, m_h, self.FRAME_RIGHT, src_top, right_w, src_mid)
-        # 底带：下角卷草 + 左右延伸 + 中央菱形指针原宽居中
-        by = y + t_h + m_h
-        sy_bot = src_top + src_mid
-        blit(x, by, self.FRAME_LEFT, b_h, 0, sy_bot, self.FRAME_LEFT, src_bot)
-        blit(x + self.FRAME_LEFT, by, ext_w, b_h, self.FRAME_LEFT, sy_bot, self.TAIL_L - self.FRAME_LEFT, src_bot)
-        blit(x + tw / 2.0 - tail_w / 2.0, by, tail_w, b_h, self.TAIL_L, sy_bot, tail_w, src_bot)
-        blit(x + tw / 2.0 + tail_w / 2.0, by, ext_w, b_h, self.TAIL_R, sy_bot, self.FRAME_RIGHT - self.TAIL_R, src_bot)
-        blit(x + tw - right_w, by, right_w, b_h, self.FRAME_RIGHT, sy_bot, right_w, src_bot)
-
-    def paintEvent(self, event):
-        p = QPainter(self)
-        self._paint_content(p)
-        p.end()
-
-    def _paint_content(self, p: QPainter):
-        if not self._text:
-            return
-        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
-        night = self._theme == "night"
-        text_color = NIGHT_TEXT if night else DAY_TEXT
-        box = QRectF(self.ML, self.MT, self.width() - self.ML - self.MR, self.height() - self.MT - self.MB)
-
-        # 一体化描金底框（含四角卷草、右下箭头、底部菱形指针）
-        self._draw_frame(p, box)
-
-        # 左上角灵蝶 / 弯月蝶饰（3.6s 微呼吸，与铭牌左端略微交叠）
-        badge = dialogue_pixmap("icon_soul_butterfly.png" if night else "icon_crescent_butterfly.png", 46)
-        breath = 0.78 + 0.22 * (0.5 + 0.5 * math.sin(self._breath_phase * 2 * math.pi / 3.6))
-        p.setOpacity(breath)
-        p.drawPixmap(int(box.left() - 26), int(box.top() - 24), badge)
-        p.setOpacity(1.0)
-
-        # 铭牌仅在备忘提醒 / 节日 / 生日时叠显
-        if self._with_nameplate:
-            np_x, np_y = int(box.left() + 14), int(box.top() - 11)
-            p.drawPixmap(np_x, np_y, dialogue_pixmap("nameplate_night.png" if night else "nameplate_day.png", (84, 22)))
-            np_font = ui_font(8)
-            np_font.setPixelSize(11)
-            p.setFont(np_font)
-            p.setPen(QColor(NIGHT_TEXT))
-            p.drawText(QRectF(np_x, np_y, 84, 22), Qt.AlignmentFlag.AlignCenter, "明月栞那")
-
-        # 右下角外侧淡金星芒
-        p.setOpacity(0.95 if self._is_reminder else 0.8)
-        p.drawPixmap(int(box.right() - 12), int(box.bottom() - 12), dialogue_pixmap("star_sparkle_gold.png", 24))
-        p.setOpacity(1.0)
-
-        # 备忘提醒态：叠加底框右下小箭头的呼吸闪烁
-        if self._is_reminder:
-            blink = 0.35 + 0.65 * (0.5 + 0.5 * math.sin(self._breath_phase * 2 * math.pi / 1.6))
-            p.setOpacity(blink)
-            p.drawPixmap(int(box.right() - 48), int(box.bottom() - 42), dialogue_pixmap("next_arrow_gold.png", 18))
-            p.setOpacity(1.0)
-
-        # 正文：13–14px、1.6× 行高、+0.4px 字距、居中排版
-        font = self._text_font()
-        p.setFont(font)
-        p.setPen(QColor(text_color))
-        fm = QFontMetrics(font)
-        lines = self._wrap_text(self._text, fm, self.MAX_TEXT_W)
-        for i, line in enumerate(lines):
-            w = self._line_w(line, fm)
-            x = box.left() + (box.width() - w) / 2.0
-            y = box.top() + self.PAD_Y + i * self.LINE_H + fm.ascent()
-            for ch in line:
-                p.drawText(QPointF(x, y), ch)
-                x += fm.horizontalAdvance(ch) + self.LETTER_SPACING
 
 
 class KannaDesktopPet(QWidget):
@@ -1332,12 +1058,7 @@ class KannaDesktopPet(QWidget):
             if self.hover_active and not self.quote_shown and (now_m - self.hover_started_at >= delay):
                 line = self._pick_context_quote()
                 if line:
-                    self.quote_bubble.set_quote(
-                        line,
-                        theme=bubble_theme_for(self.outfit),
-                        nameplate=bool(self.active_event),
-                        reminder=False,
-                    )
+                    self.quote_bubble.set_quote(line)
                     self.quote_bubble.position_above(self.frameGeometry())
                     self.quote_bubble.fade_in()
                     self.quote_shown = True
@@ -1856,12 +1577,7 @@ class KannaDesktopPet(QWidget):
         msg = item["message"]
         if len(triggered) > 1:
             msg = f"{msg}（另有 {len(triggered) - 1} 条临期提醒）"
-        self.quote_bubble.set_quote(
-            msg,
-            theme=bubble_theme_for(self.outfit),
-            nameplate=True,
-            reminder=True,
-        )
+        self.quote_bubble.set_quote(msg)
         self.quote_bubble.position_above(self.geometry())
         self.quote_bubble.fade_in()
         self.quote_shown = True
