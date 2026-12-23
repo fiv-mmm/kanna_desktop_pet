@@ -11,6 +11,7 @@ from pathlib import Path
 from PyQt6.QtCore import (
     QAbstractNativeEventFilter,
     QPoint,
+    QPointF,
     QRect,
     QRectF,
     Qt,
@@ -22,6 +23,7 @@ from PyQt6.QtGui import (
     QActionGroup,
     QColor,
     QCursor,
+    QFontMetrics,
     QIcon,
     QPainter,
     QPainterPath,
@@ -31,6 +33,23 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
+from ui_theme import (
+    DAY_BG,
+    DAY_BORDER,
+    DAY_INNER,
+    DAY_TEXT,
+    MENU_STYLE,
+    NIGHT_BG,
+    NIGHT_BORDER,
+    NIGHT_INNER,
+    NIGHT_TEXT,
+    calendar_icon,
+    dialogue_icon,
+    dialogue_pixmap,
+    init_app_font,
+    tray_icon,
+    ui_font,
+)
 from mikado_cat import MikadoCompanion
 from platform_win import (
     IS_WINDOWS,
@@ -123,14 +142,6 @@ WEATHER_LABELS = {
     "snow": "雪",
     "unknown": "暂未获取",
 }
-
-MENU_STYLE = """
-QMenu { background-color: #2b272a; color: #f6f0ee; border: 1px solid #594c52; border-radius: 8px; padding: 6px; font-size: 13px; }
-QMenu::item { padding: 6px 20px; border-radius: 4px; }
-QMenu::item:selected { background-color: #4f4149; }
-QMenu::separator { height: 1px; background: #4a3f44; margin: 4px 8px; }
-"""
-
 
 def load_app_icon() -> QIcon:
     if ICON_ICO_PATH.exists():
@@ -402,8 +413,30 @@ class HotkeyFilter(QAbstractNativeEventFilter):
         return False, 0
 
 
+NIGHT_OUTFITS = {"reaper", "xmas", "qipao", "bunny"}
+
+
+def bubble_theme_for(outfit: str, now: datetime.datetime | None = None) -> str:
+    """按 UI_DESIGN_SPEC 选择星夜深色 / 午后亮色气泡主题。"""
+    now = now or datetime.datetime.now()
+    if outfit in NIGHT_OUTFITS or now.hour >= 19 or now.hour < 6:
+        return "night"
+    return "day"
+
+
 class HoverQuoteBubble(QWidget):
-    """独立轻量无边框气泡，悬停在角色上方显示极简短句，绝不挤压立绘窗口或贴边对齐。"""
+    """星光咖啡馆描金对话气泡：昼夜双主题、灵蝶/弯月角标、铭牌、金角花与菱形指针。"""
+
+    ML, MT, MR, MB = 30, 30, 16, 22
+    PAD_X, PAD_Y = 40, 22
+    MAX_TEXT_W = 220
+    FONT_PX = 14
+    LINE_H = 22
+    LETTER_SPACING = 0.4
+    FRAME_W, FRAME_H = 640.0, 176.0
+    FRAME_LEFT, FRAME_RIGHT = 80.0, 560.0
+    TOP_H, MID_H, BOT_H = 56.0, 80.0, 40.0
+    TAIL_L, TAIL_R = 280.0, 360.0
 
     def __init__(self):
         super().__init__()
@@ -417,19 +450,81 @@ class HoverQuoteBubble(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self._text = ""
+        self._theme = "night"
+        self._with_nameplate = False
+        self._is_reminder = False
         self._opacity = 0.0
         self._target_opacity = 0.0
+        self._breath_phase = 0.0
+        self._rise = 0.0
+        self._base_pos: QPoint | None = None
 
-    def set_quote(self, text: str):
+    @classmethod
+    def _text_font(cls):
+        font = ui_font(10.5)
+        font.setPixelSize(cls.FONT_PX)
+        return font
+
+    def _line_w(self, text: str, fm: QFontMetrics) -> float:
+        return fm.horizontalAdvance(text) + self.LETTER_SPACING * max(0, len(text) - 1)
+
+    def _wrap_text(self, text: str, fm: QFontMetrics, max_w: float) -> list[str]:
+        lines: list[str] = []
+        cur = ""
+        for ch in text:
+            if ch == "\n":
+                lines.append(cur)
+                cur = ""
+                continue
+            cand = cur + ch
+            if cur and self._line_w(cand, fm) > max_w:
+                lines.append(cur)
+                cur = ch
+            else:
+                cur = cand
+        if cur:
+            lines.append(cur)
+        lines = lines or [""]
+
+        # 两行时在标点处寻找更均衡的断句，避免末行只剩一两个字
+        if len(lines) == 2 and len(text) <= 40:
+            cur_diff = abs(self._line_w(lines[0], fm) - self._line_w(lines[1], fm))
+            best = None
+            for i, ch in enumerate(text):
+                if ch in "，。？！、；：…" and 0 < i < len(text) - 1:
+                    a, b = text[:i + 1], text[i + 1:]
+                    wa, wb = self._line_w(a, fm), self._line_w(b, fm)
+                    if max(wa, wb) <= max_w:
+                        diff = abs(wa - wb)
+                        if best is None or diff < best[0]:
+                            best = (diff, [a, b])
+            if best is not None and best[0] < cur_diff:
+                lines = best[1]
+        return lines
+
+    def set_quote(
+        self,
+        text: str,
+        theme: str = "night",
+        nameplate: bool = False,
+        reminder: bool = False,
+    ):
         self._text = text
-        fm = self.fontMetrics()
-        max_w = 240
-        rect = fm.boundingRect(QRect(0, 0, max_w, 200), Qt.TextFlag.TextWordWrap, text)
-        self.resize(rect.width() + 28, rect.height() + 18)
+        self._theme = "night" if theme == "night" else "day"
+        self._with_nameplate = bool(nameplate)
+        self._is_reminder = bool(reminder)
+        font = self._text_font()
+        fm = QFontMetrics(font)
+        lines = self._wrap_text(text, fm, self.MAX_TEXT_W)
+        max_line_w = max(self._line_w(line, fm) for line in lines)
+        box_w = int(min(self.MAX_TEXT_W, max(150, max_line_w)) + self.PAD_X * 2)
+        box_h = int(max(54, len(lines) * self.LINE_H + self.PAD_Y * 2))
+        self.resize(box_w + self.ML + self.MR, box_h + self.MT + self.MB)
         self.update()
 
     def fade_in(self):
         self._target_opacity = 1.0
+        self._rise = 6.0
         if not self.isVisible():
             self.setWindowOpacity(0.0)
             self.show()
@@ -438,6 +533,13 @@ class HoverQuoteBubble(QWidget):
         self._target_opacity = 0.0
 
     def step_fade(self, dt: float):
+        if self.isVisible():
+            self._breath_phase += dt
+            if self._rise > 0:
+                self._rise = max(0.0, self._rise - dt * 27.0)
+                if self._base_pos is not None:
+                    self.move(self._base_pos.x(), self._base_pos.y() - int(round(self._rise)))
+            self.update()
         if abs(self._opacity - self._target_opacity) < 0.01:
             self._opacity = self._target_opacity
             if self._opacity <= 0.0 and self.isVisible():
@@ -457,22 +559,121 @@ class HoverQuoteBubble(QWidget):
         y = pet_rect.top() - self.height() + 8
         x = max(avail.left() + 8, min(avail.right() - self.width() - 8, x))
         y = max(avail.top() + 8, y)
-        self.move(x, y)
+        self._base_pos = QPoint(x, y)
+        self.move(x, y - int(round(self._rise)))
+
+    def _draw_frame(self, p: QPainter, box: QRectF):
+        """按实例图分段伸缩 640x176 底框：四角卷草、右下箭头与底部菱形保持原样不拉伸。"""
+        night = self._theme == "night"
+        src = dialogue_pixmap("bubble_night_velvet.png" if night else "bubble_day_cream.png")
+        bg = NIGHT_BG if night else DAY_BG
+        border = NIGHT_BORDER if night else DAY_BORDER
+        inner = NIGHT_INNER if night else DAY_INNER
+        if src.isNull():
+            p.setBrush(bg)
+            p.setPen(QPen(border, 1.5))
+            p.drawRoundedRect(box, 12.0, 12.0)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(inner, 1.0))
+            p.drawRoundedRect(box.adjusted(6, 6, -6, -6), 8.0, 8.0)
+            return
+
+        x, y, tw, th = box.left(), box.top(), box.width(), box.height()
+        right_w = self.FRAME_W - self.FRAME_RIGHT
+        center_w = tw - self.FRAME_LEFT - right_w
+        if center_w <= 0:
+            p.drawPixmap(box, src)
+            return
+
+        t_h = min(self.TOP_H, th * 0.36)
+        b_h = min(self.BOT_H, th * 0.38)
+        m_h = max(0.0, th - t_h - b_h)
+        if m_h <= 0.0:
+            t_h, b_h, m_h = th * 0.55, th * 0.45, 0.0
+        src_top, src_mid, src_bot = self.TOP_H, self.MID_H, self.BOT_H
+        tail_w = self.TAIL_R - self.TAIL_L
+        ext_w = tw / 2.0 - tail_w / 2.0 - self.FRAME_LEFT
+
+        def blit(dx, dy, dw, dh, sx, sy, sw, sh):
+            if dw > 0 and dh > 0 and sw > 0 and sh > 0:
+                p.drawPixmap(QRectF(dx, dy, dw, dh), src, QRectF(sx, sy, sw, sh))
+
+        # 顶带：左右卷草角固定、中段水平拉伸
+        blit(x, y, self.FRAME_LEFT, t_h, 0, 0, self.FRAME_LEFT, src_top)
+        blit(x + self.FRAME_LEFT, y, center_w, t_h, self.FRAME_LEFT, 0, self.FRAME_RIGHT - self.FRAME_LEFT, src_top)
+        blit(x + tw - right_w, y, right_w, t_h, self.FRAME_RIGHT, 0, right_w, src_top)
+        # 中带：左右竖边框 + 纯色中段
+        blit(x, y + t_h, self.FRAME_LEFT, m_h, 0, src_top, self.FRAME_LEFT, src_mid)
+        blit(x + self.FRAME_LEFT, y + t_h, center_w, m_h, self.FRAME_LEFT, src_top, self.FRAME_RIGHT - self.FRAME_LEFT, src_mid)
+        blit(x + tw - right_w, y + t_h, right_w, m_h, self.FRAME_RIGHT, src_top, right_w, src_mid)
+        # 底带：下角卷草 + 左右延伸 + 中央菱形指针原宽居中
+        by = y + t_h + m_h
+        sy_bot = src_top + src_mid
+        blit(x, by, self.FRAME_LEFT, b_h, 0, sy_bot, self.FRAME_LEFT, src_bot)
+        blit(x + self.FRAME_LEFT, by, ext_w, b_h, self.FRAME_LEFT, sy_bot, self.TAIL_L - self.FRAME_LEFT, src_bot)
+        blit(x + tw / 2.0 - tail_w / 2.0, by, tail_w, b_h, self.TAIL_L, sy_bot, tail_w, src_bot)
+        blit(x + tw / 2.0 + tail_w / 2.0, by, ext_w, b_h, self.TAIL_R, sy_bot, self.FRAME_RIGHT - self.TAIL_R, src_bot)
+        blit(x + tw - right_w, by, right_w, b_h, self.FRAME_RIGHT, sy_bot, right_w, src_bot)
 
     def paintEvent(self, event):
+        p = QPainter(self)
+        self._paint_content(p)
+        p.end()
+
+    def _paint_content(self, p: QPainter):
         if not self._text:
             return
-        p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        box = QRectF(1.0, 1.0, self.width() - 2.0, self.height() - 2.0)
-        p.setBrush(QColor(38, 33, 38, 218))
-        p.setPen(QPen(QColor(222, 186, 199, 130), 1.0))
-        p.drawRoundedRect(box, 12.0, 12.0)
-        p.setPen(QColor(246, 238, 241, 245))
-        font = p.font()
-        font.setPointSize(9)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        night = self._theme == "night"
+        text_color = NIGHT_TEXT if night else DAY_TEXT
+        box = QRectF(self.ML, self.MT, self.width() - self.ML - self.MR, self.height() - self.MT - self.MB)
+
+        # 一体化描金底框（含四角卷草、右下箭头、底部菱形指针）
+        self._draw_frame(p, box)
+
+        # 左上角灵蝶 / 弯月蝶饰（3.6s 微呼吸，与铭牌左端略微交叠）
+        badge = dialogue_pixmap("icon_soul_butterfly.png" if night else "icon_crescent_butterfly.png", 46)
+        breath = 0.78 + 0.22 * (0.5 + 0.5 * math.sin(self._breath_phase * 2 * math.pi / 3.6))
+        p.setOpacity(breath)
+        p.drawPixmap(int(box.left() - 26), int(box.top() - 24), badge)
+        p.setOpacity(1.0)
+
+        # 铭牌仅在备忘提醒 / 节日 / 生日时叠显
+        if self._with_nameplate:
+            np_x, np_y = int(box.left() + 14), int(box.top() - 11)
+            p.drawPixmap(np_x, np_y, dialogue_pixmap("nameplate_night.png" if night else "nameplate_day.png", (84, 22)))
+            np_font = ui_font(8)
+            np_font.setPixelSize(11)
+            p.setFont(np_font)
+            p.setPen(QColor(NIGHT_TEXT))
+            p.drawText(QRectF(np_x, np_y, 84, 22), Qt.AlignmentFlag.AlignCenter, "明月栞那")
+
+        # 右下角外侧淡金星芒
+        p.setOpacity(0.95 if self._is_reminder else 0.8)
+        p.drawPixmap(int(box.right() - 12), int(box.bottom() - 12), dialogue_pixmap("star_sparkle_gold.png", 24))
+        p.setOpacity(1.0)
+
+        # 备忘提醒态：叠加底框右下小箭头的呼吸闪烁
+        if self._is_reminder:
+            blink = 0.35 + 0.65 * (0.5 + 0.5 * math.sin(self._breath_phase * 2 * math.pi / 1.6))
+            p.setOpacity(blink)
+            p.drawPixmap(int(box.right() - 48), int(box.bottom() - 42), dialogue_pixmap("next_arrow_gold.png", 18))
+            p.setOpacity(1.0)
+
+        # 正文：13–14px、1.6× 行高、+0.4px 字距、居中排版
+        font = self._text_font()
         p.setFont(font)
-        p.drawText(box.adjusted(12, 6, -12, -6), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, self._text)
+        p.setPen(QColor(text_color))
+        fm = QFontMetrics(font)
+        lines = self._wrap_text(self._text, fm, self.MAX_TEXT_W)
+        for i, line in enumerate(lines):
+            w = self._line_w(line, fm)
+            x = box.left() + (box.width() - w) / 2.0
+            y = box.top() + self.PAD_Y + i * self.LINE_H + fm.ascent()
+            for ch in line:
+                p.drawText(QPointF(x, y), ch)
+                x += fm.horizontalAdvance(ch) + self.LETTER_SPACING
 
 
 class KannaDesktopPet(QWidget):
@@ -480,6 +681,7 @@ class KannaDesktopPet(QWidget):
 
     def __init__(self, app_icon: QIcon):
         super().__init__()
+        init_app_font(QApplication.instance())
         self.app_icon = app_icon
         self.cfg = load_config()
         # Sync autostart flag with real registry state on Windows
@@ -1130,7 +1332,12 @@ class KannaDesktopPet(QWidget):
             if self.hover_active and not self.quote_shown and (now_m - self.hover_started_at >= delay):
                 line = self._pick_context_quote()
                 if line:
-                    self.quote_bubble.set_quote(line)
+                    self.quote_bubble.set_quote(
+                        line,
+                        theme=bubble_theme_for(self.outfit),
+                        nameplate=bool(self.active_event),
+                        reminder=False,
+                    )
                     self.quote_bubble.position_above(self.frameGeometry())
                     self.quote_bubble.fade_in()
                     self.quote_shown = True
@@ -1480,51 +1687,58 @@ class KannaDesktopPet(QWidget):
     # ---------- Context / Tray Menu ----------
     def _populate_menu(self, menu: QMenu, from_tray: bool = False):
         menu.clear()
+        menu.setStyleSheet(MENU_STYLE)
+
+        def add_act(parent, text, icon=None, checkable=False, checked=False):
+            action = QAction(text, parent)
+            if icon is not None:
+                action.setIcon(icon)
+            if checkable:
+                action.setCheckable(True)
+                action.setChecked(checked)
+            parent.addAction(action)
+            return action
+
+        def add_sub(title, icon=None):
+            sub = menu.addMenu(f"{title}  ›")
+            sub.setStyleSheet(MENU_STYLE)
+            if icon is not None:
+                sub.setIcon(icon)
+            return sub
 
         vis_label = "隐藏桌宠" if self.isVisible() else "显示桌宠"
-        vis_act = QAction(vis_label, menu)
+        vis_act = add_act(menu, vis_label, tray_icon("hide"))
         vis_act.triggered.connect(self.toggle_visibility)
-        menu.addAction(vis_act)
 
         if from_tray or self.cfg.get("click_through", False):
-            ct_act = QAction("鼠标穿透（Ctrl+Shift+P）", menu)
-            ct_act.setCheckable(True)
-            ct_act.setChecked(self.cfg.get("click_through", False))
+            ct_act = add_act(menu, "鼠标穿透（Ctrl+Shift+P）", tray_icon("pin"), True, bool(self.cfg.get("click_through", False)))
             ct_act.triggered.connect(self._toggle_click_through)
-            menu.addAction(ct_act)
 
         menu.addSeparator()
 
-        auto_act = QAction("自动换装（按时段/季节/天气）", menu)
-        auto_act.setCheckable(True)
-        auto_act.setChecked(self.cfg.get("auto_outfit", True))
+        auto_act = add_act(menu, "自动换装（按时段/季节/天气）", tray_icon("outfit"), True, bool(self.cfg.get("auto_outfit", True)))
         auto_act.triggered.connect(self._toggle_auto_outfit)
-        menu.addAction(auto_act)
 
-        outfit_menu = menu.addMenu("手动换装")
+        outfit_menu = add_sub("手动换装", tray_icon("outfit"))
         outfit_group = QActionGroup(outfit_menu)
         outfit_group.setExclusive(True)
         for key in self.outfit_order:
             pack = self.outfit_packs[key]
             label = f"{pack.label}（外部皮肤）" if pack.is_external else pack.label
-            act = QAction(label, outfit_menu)
-            act.setCheckable(True)
-            act.setChecked(self.outfit == key and not self.cfg.get("auto_outfit", True))
+            act = add_act(outfit_menu, label, checkable=True,
+                          checked=self.outfit == key and not self.cfg.get("auto_outfit", True))
             act.triggered.connect(lambda checked, k=key: self.switch_outfit(k, manual=True))
             outfit_group.addAction(act)
-            outfit_menu.addAction(act)
 
         outfit_menu.addSeparator()
-        reload_act = QAction("刷新皮肤包（扫描 skins/）", outfit_menu)
+        reload_act = add_act(outfit_menu, "刷新皮肤包（扫描 skins/）", calendar_icon("repeat"))
         reload_act.triggered.connect(self.reload_skins)
-        outfit_menu.addAction(reload_act)
 
         if self.cfg.get("mikado_cat_enabled", True):
-            cat_act = QAction("召唤黑猫「御帝」散步", menu)
+            cat_act = add_act(menu, "召唤黑猫「御帝」散步", dialogue_icon("icon_crescent_butterfly"))
             cat_act.triggered.connect(self.mikado.summon)
-            menu.addAction(cat_act)
 
-        act_menu = menu.addMenu("触发动作")
+        act_menu = add_sub("触发动作", dialogue_icon("corner_flourish_gold"))
         for label, key in [
             ("摸头开心", "happy"),
             ("调皮眨眼", "wink"),
@@ -1541,7 +1755,7 @@ class KannaDesktopPet(QWidget):
             act_menu.addAction(a)
 
         # Silent Pomodoro submenu
-        pomo_menu = menu.addMenu("无打扰番茄钟")
+        pomo_menu = add_sub("无打扰番茄钟", dialogue_icon("star_sparkle_gold"))
         focus_min = int(self.cfg.get("pomodoro_focus_minutes", 25))
         break_min = int(self.cfg.get("pomodoro_break_minutes", 5))
         if self.pomo_mode != "off":
@@ -1550,18 +1764,15 @@ class KannaDesktopPet(QWidget):
             info_act = QAction(f"进行中：{'专注' if self.pomo_mode == 'focus' else '休息'} 剩余 {mm:02d}:{ss:02d}", pomo_menu)
             info_act.setEnabled(False)
             pomo_menu.addAction(info_act)
-            stop_act = QAction("停止计时", pomo_menu)
+            stop_act = add_act(pomo_menu, "停止计时", tray_icon("quit"))
             stop_act.triggered.connect(lambda: self.start_pomodoro("off"))
-            pomo_menu.addAction(stop_act)
             pomo_menu.addSeparator()
-        start_f = QAction(f"开始专注（{focus_min} 分钟）", pomo_menu)
+        start_f = add_act(pomo_menu, f"开始专注（{focus_min} 分钟）", calendar_icon("reminder"))
         start_f.triggered.connect(lambda: self.start_pomodoro("focus"))
-        pomo_menu.addAction(start_f)
-        start_b = QAction(f"开始休息（{break_min} 分钟）", pomo_menu)
+        start_b = add_act(pomo_menu, f"开始休息（{break_min} 分钟）", calendar_icon("daily"))
         start_b.triggered.connect(lambda: self.start_pomodoro("break"))
-        pomo_menu.addAction(start_b)
 
-        facing_menu = menu.addMenu("朝向镜像")
+        facing_menu = add_sub("朝向镜像", tray_icon("scale"))
         facing_group = QActionGroup(facing_menu)
         facing_group.setExclusive(True)
         for mode_label, mode_val in [
@@ -1579,47 +1790,35 @@ class KannaDesktopPet(QWidget):
             facing_group.addAction(fa)
             facing_menu.addAction(fa)
 
-        quote_act = QAction("悬停极简小签", menu)
-        quote_act.setCheckable(True)
-        quote_act.setChecked(self.cfg.get("hover_quotes_enabled", True))
+        quote_act = add_act(menu, "悬停极简小签", dialogue_icon("icon_soul_butterfly"), True,
+                            bool(self.cfg.get("hover_quotes_enabled", True)))
         quote_act.triggered.connect(lambda checked: self._toggle_hover_quotes(checked))
-        menu.addAction(quote_act)
 
-        snap_act = QAction("贴边吸附（任务栏/左右边）", menu)
-        snap_act.setCheckable(True)
-        snap_act.setChecked(self.cfg.get("edge_snap", True))
+        snap_act = add_act(menu, "贴边吸附（任务栏/左右边）", tray_icon("pin"), True,
+                           bool(self.cfg.get("edge_snap", True)))
         snap_act.triggered.connect(self._toggle_edge_snap)
-        menu.addAction(snap_act)
 
         menu.addSeparator()
 
         if self.cfg.get("weather_enabled", True):
-            w_act = QAction(f"天气：{self._weather_summary_text()}（点击刷新）", menu)
+            w_act = add_act(menu, f"天气：{self._weather_summary_text()}（点击刷新）", tray_icon("weather"))
             w_act.triggered.connect(lambda: self._refresh_weather_async(force_geocode=False))
-            menu.addAction(w_act)
 
-        cal_act = QAction("星光日历与备忘录…", menu)
+        cal_act = add_act(menu, "星光日历与备忘录…", tray_icon("calendar"))
         cal_act.triggered.connect(self.open_calendar)
-        menu.addAction(cal_act)
 
-        settings_act = QAction("设置面板…", menu)
+        settings_act = add_act(menu, "设置面板…", tray_icon("settings"))
         settings_act.triggered.connect(self.open_settings)
-        menu.addAction(settings_act)
 
-        top_act = QAction("始终置顶", menu)
-        top_act.setCheckable(True)
-        top_act.setChecked(self.cfg.get("always_on_top", True))
+        top_act = add_act(menu, "始终置顶", tray_icon("pin"), True, bool(self.cfg.get("always_on_top", True)))
         top_act.triggered.connect(self._toggle_top)
-        menu.addAction(top_act)
 
-        reset_act = QAction("回到右下角", menu)
+        reset_act = add_act(menu, "回到右下角", tray_icon("scale"))
         reset_act.triggered.connect(self.reset_to_corner)
-        menu.addAction(reset_act)
 
         menu.addSeparator()
-        quit_act = QAction("退出", menu)
+        quit_act = add_act(menu, "退出", tray_icon("quit"))
         quit_act.triggered.connect(self.quit_app)
-        menu.addAction(quit_act)
 
     def open_calendar(self):
         if self.calendar_dialog is not None and self.calendar_dialog.isVisible():
@@ -1657,7 +1856,12 @@ class KannaDesktopPet(QWidget):
         msg = item["message"]
         if len(triggered) > 1:
             msg = f"{msg}（另有 {len(triggered) - 1} 条临期提醒）"
-        self.quote_bubble.set_quote(msg)
+        self.quote_bubble.set_quote(
+            msg,
+            theme=bubble_theme_for(self.outfit),
+            nameplate=True,
+            reminder=True,
+        )
         self.quote_bubble.position_above(self.geometry())
         self.quote_bubble.fade_in()
         self.quote_shown = True
@@ -1800,6 +2004,7 @@ class KannaDesktopPet(QWidget):
 
 def main():
     app = QApplication(sys.argv)
+    init_app_font(app)
     app.setQuitOnLastWindowClosed(False)
     icon = load_app_icon()
     if not icon.isNull():

@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from ui_theme import FONT_FAMILY, init_app_font, tray_icon
 from weather import load_regions
 
 
@@ -91,92 +92,80 @@ class RegionSelector(QWidget):
         self.province_combo.setEnabled(enabled)
         self.city_combo.setEnabled(enabled)
 
-DIALOG_STYLE = """
-QDialog {
-    background-color: #262226;
-    color: #f3ecef;
+DIALOG_STYLE = f"""
+QDialog {{
+    background-color: #231B24;
+    color: #F7F0E8;
+    font-family: "{FONT_FAMILY}";
     font-size: 13px;
-}
-QLabel {
-    color: #e8dfe3;
-}
-QLabel#sectionTitle {
-    color: #d8a9ba;
+}}
+QLabel {{ color: #F7F0E8; }}
+QLabel#sectionTitle {{
+    color: #D8B986;
     font-weight: bold;
     font-size: 12px;
     padding-top: 8px;
-}
-QLabel#statusNote {
-    color: #b7a9af;
-    font-size: 12px;
-}
-QCheckBox {
-    color: #efe7eb;
-    spacing: 8px;
-}
-QLineEdit, QSpinBox, QComboBox {
-    background-color: #353035;
-    color: #f5eef2;
-    border: 1px solid #534850;
+}}
+QLabel#statusNote {{ color: #C9B7AE; font-size: 12px; }}
+QCheckBox {{ color: #F7F0E8; spacing: 8px; }}
+QLineEdit, QSpinBox, QComboBox {{
+    background-color: #2E252F;
+    color: #F7F0E8;
+    border: 1px solid #8A7255;
     border-radius: 6px;
     padding: 4px 8px;
-}
-QPushButton {
-    background-color: #4a3d46;
-    color: #f7f1f4;
-    border: 1px solid #6b5764;
+}}
+QLineEdit:focus, QSpinBox:focus, QComboBox:focus {{ border: 1px solid #D8B986; }}
+QPushButton {{
+    background-color: #362B37;
+    color: #F7F0E8;
+    border: 1px solid #D8B986;
     border-radius: 6px;
     padding: 6px 14px;
-}
-QPushButton:hover {
-    background-color: #5c4c57;
-}
-QPushButton#primaryBtn {
-    background-color: #7c475c;
-    border-color: #9e5d77;
-}
-QPushButton#primaryBtn:hover {
-    background-color: #91546c;
-}
-QPushButton#sizePresetBtn {
-    padding: 4px 6px;
-}
-QPushButton#sizePresetBtn:checked {
-    background-color: #7c475c;
-    border-color: #b8708d;
-}
-QScrollArea {
-    background-color: transparent;
-    border: none;
-}
-QScrollBar:vertical {
-    background: #353035;
+}}
+QPushButton:hover {{ background-color: #4A1521; }}
+QPushButton#primaryBtn {{
+    background-color: #4A1521;
+    border-color: #D8B986;
+    font-weight: bold;
+}}
+QPushButton#primaryBtn:hover {{ background-color: #66202F; }}
+QPushButton#sizePresetBtn {{ padding: 4px 6px; }}
+QPushButton#sizePresetBtn:checked {{
+    background-color: #4A1521;
+    border-color: #D8B986;
+}}
+QScrollArea {{ background-color: transparent; border: none; }}
+QScrollBar:vertical {{
+    background: #2E252F;
     width: 10px;
     border-radius: 5px;
-}
-QScrollBar::handle:vertical {
-    background: #6b5764;
+}}
+QScrollBar::handle:vertical {{
+    background: #D8B986;
     border-radius: 5px;
     min-height: 30px;
-}
-QScrollBar::handle:vertical:hover {
-    background: #8a6a7c;
-}
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
-    height: 0px;
-}
-QSlider::groove:horizontal {
+}}
+QScrollBar::handle:vertical:hover {{ background: #F0D2A2; }}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0px; }}
+QSlider::groove:horizontal {{
     height: 4px;
-    background: #4d4248;
+    background: #54463F;
     border-radius: 2px;
-}
-QSlider::handle:horizontal {
-    background: #e2b8c7;
+}}
+QSlider::handle:horizontal {{
+    background: #D8B986;
     width: 14px;
     height: 14px;
     margin: -5px 0;
     border-radius: 7px;
-}
+}}
+QComboBox QAbstractItemView {{
+    background-color: #231B24;
+    color: #F7F0E8;
+    border: 1px solid #D8B986;
+    selection-background-color: #4A1521;
+}}
 """
 
 
@@ -185,6 +174,7 @@ class SettingsDialog(QDialog):
 
     def __init__(self, cfg: dict, weather_summary: str = "", parent=None):
         super().__init__(parent)
+        init_app_font()
         self.cfg = dict(cfg)
         self.setWindowTitle("明月栞那 · 氛围桌宠设置")
         self.setStyleSheet(DIALOG_STYLE)
@@ -403,6 +393,7 @@ class SettingsDialog(QDialog):
         cancel_btn = QPushButton("取消")
         cancel_btn.clicked.connect(self.reject)
         save_btn = QPushButton("应用并保存")
+        save_btn.setIcon(tray_icon("settings", 18))
         save_btn.setObjectName("primaryBtn")
         save_btn.clicked.connect(self._on_apply)
         btn_row.addWidget(cancel_btn)

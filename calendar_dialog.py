@@ -44,131 +44,115 @@ from memo_store import (
     save_memos,
     set_memo_done_on,
 )
+from ui_theme import FONT_FAMILY, calendar_icon, dialogue_icon, init_app_font
 
-CALENDAR_STYLE = """
-QDialog {
-    background-color: #211d22;
-    color: #f3ecef;
+CATEGORY_ICONS = {
+    "日常": "daily",
+    "工作": "daily",
+    "纪念": "birthday",
+    "重要": "reminder",
+}
+
+CALENDAR_STYLE = f"""
+QDialog {{
+    background-color: #231B24;
+    color: #F7F0E8;
+    font-family: "{FONT_FAMILY}";
     font-size: 13px;
-}
-QLabel {
-    color: #ede3e8;
-}
-QFrame#panel {
-    background-color: #2a242b;
-    border: 1px solid #443944;
-    border-radius: 14px;
-}
-QFrame#eventCard {
-    background-color: #342936;
-    border: 1px solid #63465a;
+}}
+QLabel {{ color: #F7F0E8; }}
+QFrame#panel {{
+    background-color: #2B222D;
+    border: 1px solid #D8B986;
+    border-radius: 12px;
+}}
+QFrame#eventCard {{
+    background-color: #4A1521;
+    border: 1px solid #D8B986;
     border-radius: 10px;
-}
-QFrame#memoItem {
-    background-color: #312a32;
-    border: 1px solid #4a3f4a;
+}}
+QFrame#memoItem {{
+    background-color: #302632;
+    border: 1px solid #6B584E;
     border-radius: 9px;
-}
-QFrame#editorBox {
-    background-color: #241f25;
-    border: 1px solid #433843;
+}}
+QFrame#editorBox {{
+    background-color: #261E27;
+    border: 1px solid #8A7255;
     border-radius: 10px;
-}
-QFrame#upcomingBar {
-    background-color: #29222a;
-    border: 1px solid #443844;
+}}
+QFrame#upcomingBar {{
+    background-color: #2B222D;
+    border: 1px solid #D8B986;
     border-radius: 10px;
-}
-QLabel#monthTitle {
-    color: #f7eef2;
+}}
+QLabel#monthTitle {{
+    color: #F7F0E8;
     font-size: 20px;
     font-weight: bold;
-    letter-spacing: 1px;
-}
-QLabel#subHint {
-    color: #b5a3ad;
-    font-size: 12px;
-}
-QLabel#dateHeading {
-    color: #f7eef2;
-    font-size: 17px;
-    font-weight: bold;
-}
-QLabel#sectionTag {
-    color: #dfafc0;
-    font-size: 12px;
-    font-weight: bold;
-}
-QLineEdit, QComboBox, QTextEdit {
-    background-color: #352e36;
-    color: #f6eef2;
-    border: 1px solid #534654;
+}}
+QLabel#subHint {{ color: #C9B7AE; font-size: 12px; }}
+QLabel#dateHeading {{ color: #F7F0E8; font-size: 17px; font-weight: bold; }}
+QLabel#sectionTag {{ color: #D8B986; font-size: 12px; font-weight: bold; }}
+QLineEdit, QComboBox, QTextEdit {{
+    background-color: #2E252F;
+    color: #F7F0E8;
+    border: 1px solid #8A7255;
     border-radius: 7px;
     padding: 5px 8px;
-}
-QLineEdit:focus, QTextEdit:focus, QComboBox:focus {
-    border: 1px solid #b8708d;
-}
-QPushButton {
-    background-color: #463a46;
-    color: #f7f0f3;
-    border: 1px solid #645263;
+}}
+QLineEdit:focus, QTextEdit:focus, QComboBox:focus {{ border: 1px solid #D8B986; }}
+QPushButton {{
+    background-color: #362B37;
+    color: #F7F0E8;
+    border: 1px solid #D8B986;
     border-radius: 7px;
     padding: 5px 12px;
-}
-QPushButton:hover {
-    background-color: #584858;
-}
-QPushButton#primaryBtn {
-    background-color: #844860;
-    border-color: #aa637f;
+}}
+QPushButton:hover {{ background-color: #4A1521; }}
+QPushButton#primaryBtn {{
+    background-color: #4A1521;
+    border-color: #D8B986;
+    color: #F7F0E8;
     font-weight: bold;
-}
-QPushButton#primaryBtn:hover {
-    background-color: #9b5571;
-}
-QPushButton#iconBtn {
-    background-color: #352c36;
-    border: 1px solid #4f4250;
+}}
+QPushButton#primaryBtn:hover {{ background-color: #66202F; }}
+QPushButton#iconBtn {{
+    background-color: #2E252F;
+    border: 1px solid #D8B986;
     border-radius: 7px;
     padding: 4px 10px;
-    font-size: 14px;
-}
-QPushButton#iconBtn:hover {
-    background-color: #4d3e4e;
-}
-QPushButton#dangerBtn {
+    font-size: 15px;
+}}
+QPushButton#iconBtn:hover {{ background-color: #4A1521; }}
+QPushButton#dangerBtn {{
     background-color: transparent;
-    border: 1px solid #6f4852;
-    color: #e4a3b1;
+    border: 1px solid #8A5B62;
+    color: #E4A3B1;
     padding: 2px 8px;
     font-size: 11px;
-}
-QPushButton#dangerBtn:hover {
-    background-color: #5c313d;
-}
-QPushButton#chipBtn {
-    background-color: #3a2f3c;
-    border: 1px solid #5b485d;
+}}
+QPushButton#dangerBtn:hover {{ background-color: #4A1521; }}
+QPushButton#chipBtn {{
+    background-color: #362B37;
+    border: 1px solid #D8B986;
     border-radius: 11px;
     padding: 3px 10px;
     font-size: 12px;
-    color: #f1dfe6;
-}
-QPushButton#chipBtn:hover {
-    background-color: #503f52;
-}
-QScrollArea {
-    border: none;
-    background: transparent;
-}
-QWidget#scrollBody {
-    background: transparent;
-}
-QCheckBox {
-    color: #f2e8ec;
-    spacing: 6px;
-}
+    color: #F7F0E8;
+}}
+QPushButton#chipBtn:hover {{ background-color: #4A1521; }}
+QScrollArea {{ border: none; background: transparent; }}
+QWidget#scrollBody {{ background: transparent; }}
+QCheckBox {{ color: #F7F0E8; spacing: 6px; }}
+QComboBox::drop-down {{ border: none; width: 18px; }}
+QComboBox QAbstractItemView {{
+    background-color: #231B24;
+    color: #F7F0E8;
+    border: 1px solid #D8B986;
+    selection-background-color: #4A1521;
+    selection-color: #F7F0E8;
+}}
 """
 
 WEEKDAYS_ZH = ["一", "二", "三", "四", "五", "六", "日"]
@@ -246,58 +230,59 @@ class DayCell(QFrame):
             if w:
                 w.deleteLater()
 
-        def add_dot(color: str):
-            dot = QLabel("●")
-            dot.setStyleSheet(f"color: {color}; font-size: 8px;")
-            self.dot_row.addWidget(dot)
+        def add_icon(icon_name: str, from_dialogue: bool = False):
+            icon = dialogue_icon(icon_name, 12) if from_dialogue else calendar_icon(icon_name, 12)
+            lbl = QLabel()
+            lbl.setPixmap(icon.pixmap(12, 12))
+            self.dot_row.addWidget(lbl)
 
         has_bday = any(e["kind"] == "birthday" for e in events)
         has_ev = any(e["kind"] != "birthday" for e in events)
         if has_bday:
-            add_dot("#f09db8")
+            add_icon("birthday")
         if has_ev:
-            add_dot("#c3a0ec")
+            add_icon("star_sparkle_gold", from_dialogue=True)
         if memo_count > done_count:
-            add_dot("#ecc07d")
+            add_icon("reminder")
         elif memo_count > 0:
-            add_dot("#8ec9a3")
+            add_icon("daily")
 
         if events:
             txt = events[0]["short"]
             if len(events) > 1:
                 txt += "+"
-            ev_color = "#f5b0c7" if has_bday else "#ccb1f0"
+            ev_color = "#F0C8A8" if has_bday else "#D8B986"
             self.event_lbl.setText(txt)
             self.event_lbl.setStyleSheet(f"color: {ev_color}; font-size: 10px;")
         elif memo_count > done_count:
             self.event_lbl.setText(f"{memo_count - done_count} 备忘")
-            self.event_lbl.setStyleSheet("color: #e6c68a; font-size: 10px;")
+            self.event_lbl.setStyleSheet("color: #79D7FF; font-size: 10px;")
         elif memo_count > 0:
             self.event_lbl.setText("已完成")
-            self.event_lbl.setStyleSheet("color: #8ab89c; font-size: 10px;")
+            self.event_lbl.setStyleSheet("color: #A9C7A8; font-size: 10px;")
         else:
             self.event_lbl.setText("")
 
         if show_lunar:
             l_txt = get_lunar_label(d)
-            l_color = "#8e7e8a" if not in_month else "#b5a0ad"
+            l_color = "#8E7E8A" if not in_month else "#C9B7AE"
             self.lunar_lbl.setText(l_txt)
             self.lunar_lbl.setStyleSheet(f"color: {l_color}; font-size: 9px;")
         else:
             self.lunar_lbl.setText("")
 
         if is_selected:
-            bg, border = "#5c3348", "1px solid #d98ca9"
+            bg, border = "#4A1521", "1px solid #D8B986"
         elif is_today:
-            bg, border = "#3a2e38", "1px solid #e6b882"
+            bg, border = "#362A34", "1px solid #D8B986"
         elif not in_month:
-            bg, border = "#231f24", "1px solid #302a31"
+            bg, border = "#1D171F", "1px solid #2F2730"
         else:
-            bg, border = "#302932", "1px solid #3f3540"
+            bg, border = "#2B222D", "1px solid #54463F"
 
         self.setStyleSheet(
             f"DayCell {{ background-color: {bg}; border: {border}; border-radius: 9px; }}"
-            f"DayCell:hover {{ background-color: #463544; border: 1px solid #966b81; }}"
+            f"DayCell:hover {{ background-color: #4A1521; border: 1px solid #D8B986; }}"
         )
 
     def mousePressEvent(self, event):
@@ -321,6 +306,7 @@ class CalendarMemoDialog(QDialog):
         parent=None,
     ):
         super().__init__(parent)
+        init_app_font()
         self.memos_path = memos_path
         self.events_data = events_data or {}
         self.user_birthday = user_birthday
@@ -362,9 +348,11 @@ class CalendarMemoDialog(QDialog):
         next_btn.setObjectName("iconBtn")
         next_btn.clicked.connect(self._next_month)
         today_btn = QPushButton("回到今天")
+        today_btn.setIcon(dialogue_icon("star_sparkle_gold", 16))
         today_btn.clicked.connect(self._jump_today)
 
         self.lunar_chk = QCheckBox("显示农历")
+        self.lunar_chk.setIcon(calendar_icon("lunar", 16))
         self.lunar_chk.setChecked(self.show_lunar)
         self.lunar_chk.toggled.connect(self._on_toggle_lunar)
 
@@ -379,10 +367,10 @@ class CalendarMemoDialog(QDialog):
         cal_lay.addLayout(nav)
 
         legend = QLabel(
-            '<span style="color:#f09db8;">●</span> 生日　'
-            '<span style="color:#c3a0ec;">●</span> 节日/纪念　'
-            '<span style="color:#ecc07d;">●</span> 待办备忘　'
-            '<span style="color:#8ec9a3;">●</span> 已完成'
+            '<span style="color:#F0C8A8;">●</span> 生日　'
+            '<span style="color:#D8B986;">●</span> 节日/纪念　'
+            '<span style="color:#79D7FF;">●</span> 待办备忘　'
+            '<span style="color:#A9C7A8;">●</span> 已完成'
         )
         legend.setObjectName("subHint")
         cal_lay.addWidget(legend)
@@ -470,15 +458,23 @@ class CalendarMemoDialog(QDialog):
 
         self.cat_combo = QComboBox()
         for c in CATEGORIES:
-            self.cat_combo.addItem(c, c)
+            self.cat_combo.addItem(calendar_icon(CATEGORY_ICONS.get(c, "daily"), 16), c, c)
 
         self.repeat_combo = QComboBox()
         for val, label in REPEAT_OPTIONS:
-            self.repeat_combo.addItem(label, val)
+            icon = calendar_icon("repeat", 16) if val != "none" else None
+            if icon is None:
+                self.repeat_combo.addItem(label, val)
+            else:
+                self.repeat_combo.addItem(icon, label, val)
 
         self.remind_combo = QComboBox()
         for days, label in REMIND_OPTIONS:
-            self.remind_combo.addItem(label, days)
+            icon = calendar_icon("reminder", 16) if days >= 0 else None
+            if icon is None:
+                self.remind_combo.addItem(label, days)
+            else:
+                self.remind_combo.addItem(icon, label, days)
         self.remind_combo.setCurrentIndex(2)
 
         row_meta.addWidget(self.time_input)
@@ -497,6 +493,7 @@ class CalendarMemoDialog(QDialog):
         self.cancel_edit_btn.setVisible(False)
         self.cancel_edit_btn.clicked.connect(self._reset_editor)
         self.save_btn = QPushButton("保存备忘")
+        self.save_btn.setIcon(calendar_icon("add", 18))
         self.save_btn.setObjectName("primaryBtn")
         self.save_btn.clicked.connect(self._save_memo)
         btn_row.addStretch()
@@ -644,6 +641,7 @@ class CalendarMemoDialog(QDialog):
         cat = str(m.get("category", "日常"))
         cat_color = CATEGORY_COLORS.get(cat, "#8faed4")
         cat_lbl = QLabel(cat)
+        cat_lbl.setPixmap(calendar_icon(CATEGORY_ICONS.get(cat, "daily"), 14).pixmap(14, 14))
         cat_lbl.setStyleSheet(f"color: {cat_color}; font-size: 11px; font-weight: bold;")
         top.addWidget(cat_lbl)
         lay.addLayout(top)
@@ -656,9 +654,20 @@ class CalendarMemoDialog(QDialog):
             meta_parts.append(f"重复：{dict(REPEAT_OPTIONS).get(rep, '不重复')}")
         r_days = int(m.get("remind_days_before", 1))
         meta_parts.append(f"提醒：{dict(REMIND_OPTIONS).get(r_days, '当天提醒')}")
+        meta_row = QHBoxLayout()
+        meta_row.setSpacing(4)
+        if rep != "none":
+            rep_lbl = QLabel()
+            rep_lbl.setPixmap(calendar_icon("repeat", 14).pixmap(14, 14))
+            meta_row.addWidget(rep_lbl)
+        if r_days >= 0:
+            rem_lbl = QLabel()
+            rem_lbl.setPixmap(calendar_icon("reminder", 14).pixmap(14, 14))
+            meta_row.addWidget(rem_lbl)
         meta_lbl = QLabel("  ·  ".join(meta_parts))
         meta_lbl.setObjectName("subHint")
-        lay.addWidget(meta_lbl)
+        meta_row.addWidget(meta_lbl, 1)
+        lay.addLayout(meta_row)
 
         note = str(m.get("note", "")).strip()
         if note:
