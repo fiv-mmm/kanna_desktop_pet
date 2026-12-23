@@ -30,6 +30,7 @@ POSES = (
     "chase_butterfly",
     "peek_cup",
 )
+WALK_FRAMES = ("walk_1", "walk_2")
 
 DAY_REST_POSES = (
     "sit_proud", "sit_proud", "sip_coffee", "ledger_check",
@@ -214,6 +215,15 @@ class MikadoCompanion(QWidget):
         p.setBrush(QColor(0, 0, 0, 42))
         p.drawEllipse(QRectF(w * 0.18, h - 7, w * 0.64, 6))
 
-        pix = self._get_pixmap(self.pose, flip=not self.facing_right)
-        bob = abs(math.sin(self.elapsed * 9.0)) * 1.5 if self.pose == "walk_strut" else 0.0
-        p.drawPixmap(0, int(round(-bob)), pix)
+        # 走路状态按约 5.2 fps 交替两帧，配合轻微上下起伏，避免单张图「脚不动」
+        pose = self.pose
+        bob = 0.0
+        if pose == "walk_strut":
+            idx = int(self.elapsed * 5.2) % len(WALK_FRAMES)
+            pose = WALK_FRAMES[idx]
+            bob = -2.0 if idx == 1 else 0.0
+            if not (_resource_base() / "assets" / "mikado" / f"{pose}.png").exists():
+                pose = "walk_strut"
+                bob = 0.0
+        pix = self._get_pixmap(pose, flip=not self.facing_right)
+        p.drawPixmap(0, int(round(bob)), pix)
