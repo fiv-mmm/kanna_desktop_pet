@@ -36,7 +36,8 @@
   - 深色咖啡馆配色月历，自动计算农历代表节日（除夕、春节、元宵、端午、七夕、中秋），并标注阳历节日、游戏发售纪念日与个人生日。
   - 支持新增、编辑、勾选完成与删除备忘，可设定可选时间（`HH:MM`）、分类标签与提前提醒窗口（不提醒 / 当天 / 提前 1、3、7 天），数据保存在同目录 `memos.json`。
   - **温和自动提醒**：定期后台安静检查未完成备忘，临期/到点/逾期时通过悬浮气泡 + 托盘通知 + 星光粒子轻柔提醒一次，不重复弹窗打扰。
-- **无打扰番茄钟**：专注期间保持安静姿态并显示底部极细进度光条，结束时只飘一圈柔和光点。
+- **番茄钟（阶段提醒）**：右键/托盘菜单「番茄钟（会提醒）」可开始专注（默认 25 分钟）或休息（默认 5 分钟）。开始、专注完成、休息结束都会通过系统托盘通知提醒，桌宠可见时同时飘出一句描金气泡与星光粒子；专注期间保持安静姿态并显示底部极细进度光条，专注结束后自动进入休息。
+- **陪伴手帐（标准版，静默本地记录）**：每 15 秒心跳采样一次，只在桌宠可见（未隐藏到托盘、未因全屏避让）且键鼠闲置不超过 30 分钟时累计陪伴时长；同时静默记录点击摸头、听过的台词、一起完成的番茄钟、手动换装、节日/雪天标签与当天片段。右键/托盘菜单「陪伴手帐…」打开深色描金窗口：今日/本周/本月/累计四张统计卡、可点击选日的月历热力图、选中日期的互动与时刻片段、自动拼出的本月小记与长期小里程碑，悬停可看每日时长/段数/起止时间，可翻月、回到本月、清空记录。不做排行、不做断签提醒，数据仅保存在本机 `companion.json`；样例图见 `docs/previews/companion_book_sample.png`（由 `python tools/make_companion_preview.py` 渲染）。
 - **系统闲置自动入睡 & 全屏自动隐藏**：键鼠闲置达到阈值后自动小憩、回来自动醒来；全屏游戏/视频/PPT 时自动避让。
 - **极简小时钟 / 倒数日 & 可滚动设置面板**：底部固定操作按钮的深色设置面板支持尺寸预设、透明度、呼吸幅度、粒子密度、光影强度、生日与称呼、天气省市、闲置阈值、番茄钟时长等调节。
 - **全局快捷键 & 开机自启**：`Ctrl+Shift+K` 显示/隐藏，`Ctrl+Shift+P` 开关鼠标穿透；托盘与设置面板均可开关 Windows 开机自启。
@@ -49,6 +50,8 @@ kanna_desktop_pet/
 ├─ dialogue_bubble.py        # 双主题描金对话气泡组件（霞鹜文楷 + PNG 素材）
 ├─ ui_theme.py               # 主题色板、字体注册、图标与素材加载
 ├─ calendar_dialog.py        # 星光日历与备忘录窗口
+├─ companion_dialog.py       # 陪伴手帐窗口（统计卡 + 月历热力图）
+├─ companion_store.py        # 陪伴时间心跳记录与汇总（companion.json）
 ├─ memo_store.py             # 备忘录持久化、农历与提醒逻辑
 ├─ settings_dialog.py        # 可滚动深色设置面板
 ├─ skin_loader.py            # 内置服饰与 skins/ 外部皮肤包加载
@@ -57,7 +60,7 @@ kanna_desktop_pet/
 ├─ platform_win.py           # Windows 全屏检测、闲置与开机自启
 ├─ data/                     # 可编辑数据：quotes.json / events.json / provinces_cities.json
 ├─ assets/                   # 素材资源：12 套服饰、mikado/、ui/dialogue/、icons/、fonts/
-├─ tools/                    # 维护脚本：make_icon.py / clean_white_bg.py
+├─ tools/                    # 维护脚本：make_icon.py / clean_white_bg.py / make_companion_preview.py
 ├─ docs/previews/            # 12 套服饰素材总览拼图
 ├─ build_exe.bat             # Windows 一键打包脚本
 ├─ requirements.txt
@@ -66,4 +69,4 @@ kanna_desktop_pet/
 
 - `data/quotes.json`：12 套服装台词库；`data/events.json`：节日（含自动农历规则）与生日配置；`data/provinces_cities.json`：天气省市列表。在程序根目录放置同名 `quotes.json` / `events.json` 可覆盖内置默认值。
 - `tools/make_icon.py`：将任意图片生成多尺寸 `assets/app_icon.ico`；`tools/clean_white_bg.py`：清理素材残留白底与白边（默认仅统计，加 `--apply` 就地处理）。
-- 运行时在程序同级目录生成 `config.json`、`memos.json`、`skins/`，打包/缓存产物（`build/`、`dist/`、`*.spec`、`__pycache__/`）已被 `.gitignore` 忽略。
+- 运行时在程序同级目录生成 `config.json`、`memos.json`、`companion.json`、`skins/`，打包/缓存产物（`build/`、`dist/`、`*.spec`、`__pycache__/`）已被 `.gitignore` 忽略。

@@ -11,6 +11,7 @@ __pycache__/
 # Runtime generated files
 config.json
 memos.json
+companion.json
 skins/
 
 # Editor / OS files

@@ -51,6 +51,8 @@ from platform_win import (
 from skin_loader import OutfitPack, scan_outfit_packs
 from calendar_dialog import CalendarMemoDialog
 from memo_store import check_due_reminders, load_memos, lunar_event_date, save_memos
+from companion_store import CompanionTracker
+from companion_dialog import CompanionDialog
 from settings_dialog import SettingsDialog
 from weather import WeatherInfo, fetch_weather, geocode_city
 
@@ -73,6 +75,9 @@ EVENTS_PATH = BASE_DIR / "events.json"
 EVENTS_FALLBACK_PATH = DATA_DIR / "events.json"
 SKINS_DIR = BASE_DIR / "skins"
 MEMOS_PATH = BASE_DIR / "memos.json"
+COMPANION_PATH = BASE_DIR / "companion.json"
+COMPANION_HEARTBEAT_MS = 15_000
+COMPANION_AWAY_IDLE_SECONDS = 30 * 60  # 键鼠闲置超过 30 分钟视为离开（锁屏/挂机），不计入陪伴
 
 CANVAS_PX = 360.0
 BOTTOM_MARGIN_PX = 14.0
@@ -505,6 +510,7 @@ class KannaDesktopPet(QWidget):
 
         self.settings_dialog: SettingsDialog | None = None
         self.calendar_dialog: CalendarMemoDialog | None = None
+        self.companion_dialog: CompanionDialog | None = None
         self.reminder_bubble_until = 0.0
         self.memo_timer = QTimer(self)
         self.memo_timer.timeout.connect(self._check_memo_reminders)
@@ -518,6 +524,12 @@ class KannaDesktopPet(QWidget):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
         self.timer.start(33)  # ~30 FPS
+
+        # 陪伴手帐：静默心跳计时（只累计在场时间，不弹窗不催促）
+        self.companion = CompanionTracker(COMPANION_PATH)
+        self.companion_timer = QTimer(self)
+        self.companion_timer.timeout.connect(self._companion_heartbeat)
+        self.companion_timer.start(COMPANION_HEARTBEAT_MS)
 
     # ---------- System hotkeys ----------
     def _register_hotkeys(self):
@@ -909,6 +921,9 @@ class KannaDesktopPet(QWidget):
     def switch_outfit(self, outfit: str, manual: bool = False):
         if outfit not in self.sprites:
             return
+        if manual and outfit != getattr(self, "outfit", None) and hasattr(self, "companion"):
+            pack = self.outfit_packs.get(outfit)
+            self.companion.note_outfit(pack.label if pack is not None else outfit)
         prev = self.sprites.get(self.outfit, {}).get(self.current_state)
         self.outfit = outfit
         if manual:
@@ -945,7 +960,7 @@ class KannaDesktopPet(QWidget):
             self.react_until = time.monotonic() + duration
             self.update()
 
-    def start_pomodoro(self, mode: str):
+    def start_pomodoro(self, mode: str, announce: bool = True):
         self.pomo_mode = mode
         self.pomo_start = time.monotonic()
         if mode == "focus":
@@ -954,13 +969,38 @@ class KannaDesktopPet(QWidget):
             if cands:
                 self._set_state(cands[0], crossfade=True)
             self.react_until = 0.0
+            if announce:
+                focus_min = int(round(self.pomo_duration / 60.0))
+                self._notify_pomodoro("番茄钟 · 开始专注", f"接下来 {focus_min} 分钟，栞那陪你安静专注。")
         elif mode == "break":
             self.pomo_duration = float(self.cfg.get("pomodoro_break_minutes", 5)) * 60.0
             self.trigger_action("happy", duration=2.4)
+            if announce:
+                break_min = int(round(self.pomo_duration / 60.0))
+                self._notify_pomodoro("番茄钟 · 开始休息", f"休息 {break_min} 分钟，起来活动一下吧。")
         else:
             self.pomo_duration = 0.0
             self._next_idle_pose()
         self._update_tray_tooltip()
+
+    def _notify_pomodoro(self, title: str, message: str):
+        """番茄钟阶段提醒：系统托盘通知为主，桌宠可见时附一个描金气泡（不抢焦点、不弹模态）。"""
+        if hasattr(self, "tray") and self.tray is not None:
+            try:
+                self.tray.showMessage(title, message, QSystemTrayIcon.MessageIcon.Information, 6000)
+            except Exception:
+                pass
+        if self.isVisible() and hasattr(self, "quote_bubble"):
+            self.quote_bubble.set_quote(message)
+            self.quote_bubble.position_above(self.frameGeometry())
+            self.quote_bubble.fade_in()
+            self.quote_shown = True
+            self.reminder_bubble_until = time.monotonic() + 8.0
+            QTimer.singleShot(8_200, lambda: (
+                self.quote_bubble.fade_out()
+                if (not self.hover_active and time.monotonic() >= self.reminder_bubble_until)
+                else None
+            ))
 
     def _spawn_sparkle_burst(self):
         w, h = self.width(), self.height()
@@ -1021,9 +1061,19 @@ class KannaDesktopPet(QWidget):
             finished_mode = self.pomo_mode
             self._spawn_sparkle_burst()
             if finished_mode == "focus":
-                self.start_pomodoro("break")
+                focus_min = int(round(self.pomo_duration / 60.0))
+                break_min = int(self.cfg.get("pomodoro_break_minutes", 5))
+                if hasattr(self, "companion"):
+                    self.companion.note_pomo(focus_min)
+                self.start_pomodoro("break", announce=False)
+                self._notify_pomodoro(
+                    "番茄钟 · 专注完成",
+                    f"专注了 {focus_min} 分钟，休息 {break_min} 分钟吧。",
+                )
+                self.trigger_action("wave", duration=2.8)
             else:
-                self.start_pomodoro("off")
+                self.start_pomodoro("off", announce=False)
+                self._notify_pomodoro("番茄钟 · 休息结束", "休息结束啦，准备好再开始下一轮专注。")
                 self.trigger_action("wave", duration=2.8)
 
         if not self.dragging and not self.system_sleeping:
@@ -1064,6 +1114,8 @@ class KannaDesktopPet(QWidget):
                     self.quote_bubble.position_above(self.frameGeometry())
                     self.quote_bubble.fade_in()
                     self.quote_shown = True
+                    if hasattr(self, "companion"):
+                        self.companion.note_quote(line)
             elif self.quote_shown:
                 self.quote_bubble.position_above(self.frameGeometry())
         elif self.quote_shown:
@@ -1404,6 +1456,8 @@ class KannaDesktopPet(QWidget):
                     avail = [p for p in REACT_BODY_POSES if p in self.sprites.get(self.outfit, {})]
                     if avail:
                         self.trigger_action(random.choice(avail), duration=2.4)
+                if hasattr(self, "companion"):
+                    self.companion.note_click()
             self.pressing = False
             event.accept()
 
@@ -1478,7 +1532,7 @@ class KannaDesktopPet(QWidget):
             act_menu.addAction(a)
 
         # Silent Pomodoro submenu
-        pomo_menu = add_sub("无打扰番茄钟", dialogue_icon("star_sparkle_gold"))
+        pomo_menu = add_sub("番茄钟（会提醒）", dialogue_icon("star_sparkle_gold"))
         focus_min = int(self.cfg.get("pomodoro_focus_minutes", 25))
         break_min = int(self.cfg.get("pomodoro_break_minutes", 5))
         if self.pomo_mode != "off":
@@ -1530,6 +1584,9 @@ class KannaDesktopPet(QWidget):
         cal_act = add_act(menu, "星光日历与备忘录…", tray_icon("calendar"))
         cal_act.triggered.connect(self.open_calendar)
 
+        book_act = add_act(menu, "陪伴手帐…", dialogue_icon("star_sparkle_gold"))
+        book_act.triggered.connect(self.open_companion_book)
+
         settings_act = add_act(menu, "设置面板…", tray_icon("settings"))
         settings_act.triggered.connect(self.open_settings)
 
@@ -1565,6 +1622,47 @@ class KannaDesktopPet(QWidget):
     def _on_calendar_lunar_toggled(self, checked: bool):
         self.cfg["calendar_show_lunar"] = bool(checked)
         save_config(self.cfg)
+
+    # ---------- Companion book (陪伴手帐) ----------
+    def _is_companion_present(self) -> bool:
+        """此刻是否算「在场陪伴」：桌宠可见、未隐藏/全屏避让，且键鼠闲置未超过离开阈值。"""
+        if not self.isVisible() or self.hidden_by_user or self.hidden_by_fullscreen:
+            return False
+        return get_system_idle_seconds() < COMPANION_AWAY_IDLE_SECONDS
+
+    def _companion_outfit_label(self) -> str:
+        pack = self.outfit_packs.get(self.outfit)
+        return pack.label if pack is not None else str(self.outfit)
+
+    def _companion_tags(self) -> list[str]:
+        tags: list[str] = []
+        if getattr(self, "active_event", None):
+            name = str(self.active_event.get("name", "")).strip()
+            if name:
+                tags.append(name)
+        weather = getattr(self, "weather", None)
+        if weather is not None and weather.kind == "snow":
+            tags.append("雪天")
+        return tags
+
+    def _companion_heartbeat(self):
+        if hasattr(self, "companion"):
+            self.companion.heartbeat(
+                self._is_companion_present(),
+                outfit_label=self._companion_outfit_label(),
+                tags=self._companion_tags(),
+            )
+
+    def open_companion_book(self):
+        if self.companion_dialog is not None and self.companion_dialog.isVisible():
+            self.companion_dialog.raise_()
+            self.companion_dialog.activateWindow()
+            return
+        self.companion.flush()
+        dlg = CompanionDialog(self.companion, parent=None)
+        dlg.setWindowIcon(self.app_icon)
+        self.companion_dialog = dlg
+        dlg.show()
 
     def _check_memo_reminders(self):
         if not MEMOS_PATH.exists():
@@ -1707,6 +1805,8 @@ class KannaDesktopPet(QWidget):
     def quit_app(self):
         self._unregister_hotkeys()
         self._save_position()
+        if hasattr(self, "companion"):
+            self.companion.flush()
         if hasattr(self, "mikado"):
             self.mikado.hide()
         if hasattr(self, "quote_bubble"):
@@ -1717,6 +1817,8 @@ class KannaDesktopPet(QWidget):
 
     def closeEvent(self, event):
         self._save_position()
+        if hasattr(self, "companion"):
+            self.companion.flush()
         super().closeEvent(event)
 
 
