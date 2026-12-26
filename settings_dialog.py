@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from platform_win import IS_WINDOWS
 from ui_theme import FONT_FAMILY, init_app_font, tray_icon
 from weather import load_regions
 
@@ -383,8 +384,9 @@ class SettingsDialog(QDialog):
         self.hotkey_chk.setChecked(bool(self.cfg.get("hotkey_enabled", True)))
         body.addWidget(self.hotkey_chk)
 
-        self.autostart_chk = QCheckBox("开机自动启动（Windows）")
+        self.autostart_chk = QCheckBox("开机自动启动（Windows 登录后）")
         self.autostart_chk.setChecked(bool(self.cfg.get("autostart", False)))
+        self.autostart_chk.setEnabled(IS_WINDOWS)
         body.addWidget(self.autostart_chk)
 
         btn_row = QHBoxLayout()

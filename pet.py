@@ -29,6 +29,7 @@ from PyQt6.QtGui import (
     QPixmap,
     QRadialGradient,
 )
+from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
 from dialogue_bubble import HoverQuoteBubble
@@ -46,6 +47,7 @@ from platform_win import (
     get_autostart_enabled,
     get_system_idle_seconds,
     is_fullscreen_app_active,
+    refresh_autostart_command,
     set_autostart_enabled,
 )
 from skin_loader import OutfitPack, scan_outfit_packs
@@ -86,6 +88,7 @@ TOP_PAD_RATIO = 0.05
 
 HOTKEY_ID_TOGGLE_VIS = 1001
 HOTKEY_ID_TOGGLE_CT = 1002
+SINGLE_INSTANCE_NAME = "KannaDesktopPet-SingleInstance-v1"
 MOD_CONTROL = 0x0002
 MOD_SHIFT = 0x0004
 VK_K = 0x4B
@@ -409,6 +412,75 @@ class HotkeyFilter(QAbstractNativeEventFilter):
         return False, 0
 
 
+class SingleInstance:
+    """单实例守护：基于本地套接字（Windows 命名管道 / Unix 本地 socket）。
+
+    - 首个实例 listen 成功成为主实例；
+    - 之后启动的实例连接失败/被占用判定为重复启动，向主实例发送 "show" 后退出；
+    - 主实例收到消息后把桌宠唤到前台，避免出现两只桌宠。
+    """
+
+    def __init__(self, name: str):
+        self.name = name
+        self.server: QLocalServer | None = None
+        self.on_activate = None
+
+    def try_become_primary(self) -> bool:
+        probe = QLocalSocket()
+        probe.connectToServer(self.name)
+        if probe.waitForConnected(200):
+            probe.abort()
+            return False
+        if sys.platform != "win32":
+            QLocalServer.removeServer(self.name)
+        server = QLocalServer()
+        server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
+        if not server.listen(self.name):
+            return False
+        server.newConnection.connect(self._on_new_connection)
+        self.server = server
+        return True
+
+    def _on_new_connection(self):
+        if self.server is None:
+            return
+        while self.server.hasPendingConnections():
+            conn = self.server.nextPendingConnection()
+            if conn is None:
+                continue
+            conn.readyRead.connect(lambda c=conn: self._read_message(c))
+            conn.disconnected.connect(conn.deleteLater)
+            # 第二实例写入后可能立即断开，数据可能已先于信号到达
+            if conn.bytesAvailable() > 0:
+                self._read_message(conn)
+
+    def _read_message(self, conn):
+        data = bytes(conn.readAll()).decode("utf-8", "ignore").strip()
+        if data and self.on_activate is not None:
+            self.on_activate(data)
+        if data:
+            # 回执给第二实例，让它确认消息已被主实例收到
+            try:
+                conn.write(b"ok")
+                conn.flush()
+            except Exception:
+                pass
+            conn.disconnectFromServer()
+
+    def signal_primary(self, message: str = "show") -> bool:
+        sock = QLocalSocket()
+        sock.connectToServer(self.name)
+        if not sock.waitForConnected(600):
+            return False
+        sock.write(message.encode("utf-8"))
+        sock.flush()
+        sock.waitForBytesWritten(600)
+        # 等主实例接收并回执后再断开，避免连接在 accept 之前就被关闭
+        sock.waitForReadyRead(500)
+        sock.disconnectFromServer()
+        return True
+
+
 class KannaDesktopPet(QWidget):
     weather_updated = pyqtSignal(object)
 
@@ -420,6 +492,9 @@ class KannaDesktopPet(QWidget):
         # Sync autostart flag with real registry state on Windows
         if IS_WINDOWS:
             self.cfg["autostart"] = get_autostart_enabled()
+            if self.cfg["autostart"]:
+                # 程序被移动过位置时，刷新注册表里的启动命令指向当前路径
+                refresh_autostart_command()
 
         self.outfit_packs: dict[str, OutfitPack] = {}
         self.outfit_order: list[str] = []
@@ -1593,6 +1668,11 @@ class KannaDesktopPet(QWidget):
         top_act = add_act(menu, "始终置顶", tray_icon("pin"), True, bool(self.cfg.get("always_on_top", True)))
         top_act.triggered.connect(self._toggle_top)
 
+        autostart_act = add_act(menu, "开机自动启动（Windows 登录后）", calendar_icon("reminder"), True,
+                                bool(self.cfg.get("autostart", False)))
+        autostart_act.setEnabled(IS_WINDOWS)
+        autostart_act.triggered.connect(self._toggle_autostart)
+
         reset_act = add_act(menu, "回到右下角", tray_icon("scale"))
         reset_act.triggered.connect(self.reset_to_corner)
 
@@ -1720,7 +1800,12 @@ class KannaDesktopPet(QWidget):
 
         new_auto = bool(self.cfg.get("autostart", False))
         if IS_WINDOWS and new_auto != old_auto:
-            set_autostart_enabled(new_auto)
+            if set_autostart_enabled(new_auto):
+                self._notify_autostart_result(True, new_auto)
+            else:
+                self.cfg["autostart"] = old_auto
+                save_config(self.cfg)
+                self._notify_autostart_result(False, new_auto)
 
         new_hk = bool(self.cfg.get("hotkey_enabled", True))
         if new_hk and not old_hk:
@@ -1790,6 +1875,47 @@ class KannaDesktopPet(QWidget):
         if was_visible:
             self.show()
 
+    def _toggle_autostart(self, checked: bool):
+        if not IS_WINDOWS:
+            return
+        if not set_autostart_enabled(checked):
+            self.cfg["autostart"] = not checked
+            self._notify_autostart_result(False, checked)
+            return
+        self.cfg["autostart"] = checked
+        save_config(self.cfg)
+        if self.settings_dialog is not None and self.settings_dialog.isVisible():
+            self.settings_dialog.autostart_chk.setChecked(checked)
+        self._notify_autostart_result(True, checked)
+
+    def _notify_autostart_result(self, ok: bool, enabled: bool):
+        if ok:
+            msg = "已开启开机自动启动，下次登录 Windows 后会自动出现。" if enabled else "已关闭开机自动启动。"
+        else:
+            msg = "开机自启设置失败，可能被安全软件拦截，请稍后再试。"
+        if self.tray is not None and self.tray.isVisible():
+            try:
+                self.tray.showMessage("明月栞那 · 桌面宠物", msg, QSystemTrayIcon.MessageIcon.Information, 4000)
+            except Exception:
+                pass
+        if hasattr(self, "quote_bubble"):
+            self.quote_bubble.set_quote(msg)
+            self.quote_bubble.position_above(self.frameGeometry())
+            self.quote_bubble.fade_in()
+            self.quote_shown = True
+            self.reminder_bubble_until = time.monotonic() + 4.0
+
+    def wake_from_second_instance(self, message: str = "show"):
+        """重复启动时由第二实例发来消息：把已存在的桌宠唤回前台。"""
+        self.hidden_by_user = False
+        self.hidden_by_fullscreen = False
+        if self.peeking_side is not None:
+            self._end_peek()
+        if not self.isVisible():
+            self.show()
+        self.raise_()
+        self.trigger_action("wave", duration=2.4)
+
     def _change_size(self, new_size: int):
         old_bottom = self.y() + self.height()
         old_cx = self.x() + self.width() // 2
@@ -1826,13 +1952,21 @@ def main():
     app = QApplication(sys.argv)
     init_app_font(app)
     app.setQuitOnLastWindowClosed(False)
+
+    # 单一实例化：已有实例在运行时，通知它把桌宠唤回前台后本进程直接退出
+    instance = SingleInstance(SINGLE_INSTANCE_NAME)
+    if not instance.try_become_primary():
+        instance.signal_primary("show")
+        return 0
+
     icon = load_app_icon()
     if not icon.isNull():
         app.setWindowIcon(icon)
     pet = KannaDesktopPet(icon)
+    instance.on_activate = pet.wake_from_second_instance
     pet.show()
-    sys.exit(app.exec())
+    return app.exec()
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

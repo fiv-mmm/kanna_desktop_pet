@@ -151,6 +151,35 @@ def get_autostart_enabled() -> bool:
         return False
 
 
+def get_autostart_command() -> str | None:
+    """读取注册表中登记的开机自启命令；未启用时返回 None。"""
+    if not IS_WINDOWS:
+        return None
+    try:
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Run",
+            0,
+            winreg.KEY_READ,
+        ) as key:
+            value, _ = winreg.QueryValueEx(key, APP_REG_NAME)
+            return str(value)
+    except Exception:
+        return None
+
+
+def refresh_autostart_command() -> bool:
+    """已启用开机自启时，把注册表命令刷新为当前程序路径（移动 exe/目录后仍然有效）。"""
+    if not IS_WINDOWS:
+        return False
+    current = get_autostart_command()
+    if current is None:
+        return False
+    if current == _autostart_command():
+        return True
+    return set_autostart_enabled(True)
+
+
 def set_autostart_enabled(enabled: bool) -> bool:
     if not IS_WINDOWS:
         return False

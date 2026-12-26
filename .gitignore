@@ -23,3 +23,6 @@ Thumbs.db
 # Local workspace data / temporary backups
 .workbuddy/
 _extract/
+
+# Asset backups (local rollback copies)
+assets_backup_*/
